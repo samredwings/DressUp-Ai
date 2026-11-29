@@ -1,0 +1,3 @@
+[submodule "integrations/COM3D2.UndressUtil"]
+	path = integrations/COM3D2.UndressUtil
+	url = https://github.com/Vin-meido/COM3D2.UndressUtil.git
