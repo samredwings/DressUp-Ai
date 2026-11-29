@@ -1,6 +1,9 @@
 package com.example.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -17,8 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -52,6 +57,23 @@ fun HomeScreen(
     val scrollState = rememberScrollState()
     var selectedCategory by remember { mutableStateOf(uiState.selectedCategory) }
     var showTryOnDialog by remember { mutableStateOf(false) }
+    var showResultDialog by remember { mutableStateOf(false) }
+    var selectedPersonImage by remember { mutableStateOf<Bitmap?>(null) }
+    var selectedGarmentImage by remember { mutableStateOf<Bitmap?>(null) }
+    var selectingPersonImage by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val bitmap = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (selectingPersonImage) selectedPersonImage = bitmap else selectedGarmentImage = bitmap
+        }
+    }
+
+    LaunchedEffect(tryOnState) {
+        if (tryOnState is TryOnState.Success) showResultDialog = true
+    }
 
     Scaffold(
         topBar = {
@@ -158,6 +180,112 @@ fun HomeScreen(
                 )
             }
         }
+    }
+
+    if (showTryOnDialog) {
+        AlertDialog(
+            onDismissRequest = { showTryOnDialog = false },
+            title = { Text("Choose photos for your try-on") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ImageSelectionRow("Person photo", selectedPersonImage) {
+                        selectingPersonImage = true
+                        imagePicker.launch("image/*")
+                    }
+                    ImageSelectionRow("Dress photo", selectedGarmentImage) {
+                        selectingPersonImage = false
+                        imagePicker.launch("image/*")
+                    }
+                    Text(
+                        "Choose a clear, full-body photo and a separate photo of the dress.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = selectedPersonImage != null && selectedGarmentImage != null,
+                    onClick = {
+                        val person = selectedPersonImage
+                        val garment = selectedGarmentImage
+                        if (person != null && garment != null) {
+                            showTryOnDialog = false
+                            onTryOn(person, garment)
+                        }
+                    }
+                ) { Text("Change attire") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTryOnDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    val result = tryOnState as? TryOnState.Success
+    if (showResultDialog && result != null && selectedPersonImage != null) {
+        AlertDialog(
+            onDismissRequest = {
+                showResultDialog = false
+                onResetTryOn()
+            },
+            title = { Text("Before and after") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Before", style = MaterialTheme.typography.labelLarge)
+                            Image(
+                                bitmap = selectedPersonImage!!.asImageBitmap(),
+                                contentDescription = "Before try-on",
+                                modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("After", style = MaterialTheme.typography.labelLarge)
+                            Image(
+                                bitmap = result.resultBitmap.asImageBitmap(),
+                                contentDescription = "After try-on",
+                                modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
+                    Text("Processed in ${result.processingTimeMs} ms Â· ${result.backendUsed}", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showResultDialog = false
+                    onResetTryOn()
+                }) { Text("Done") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ImageSelectionRow(label: String, image: Bitmap?, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        if (image != null) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = label,
+                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+        } else {
+            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(if (image == null) "Select $label" else "Change $label")
     }
 }
 
@@ -671,3 +799,4 @@ private fun formatTimeAgo(timestamp: Long): String {
         else -> "Long ago"
     }
 }
+
