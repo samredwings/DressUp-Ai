@@ -257,7 +257,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                    Text("Processed in ${result.processingTimeMs} ms Â· ${result.backendUsed}", style = MaterialTheme.typography.bodySmall)
+                    Text("Processed in ${result.processingTimeMs} ms · ${result.backendUsed}", style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
