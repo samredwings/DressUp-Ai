@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.TryOnHistoryEntity
+import com.example.data.GarmentCategory
 import com.example.data.TryOnHistoryDao
 import com.example.data.WardrobeDao
 import com.example.data.WardrobeItemEntity
@@ -78,7 +79,13 @@ class TryOnViewModel @Inject constructor(
         viewModelScope.launch {
             _tryOnState.value = TryOnState.Preprocessing("Starting...", 0f)
 
-            pipeline.executeTryOn(personImage, garmentImage, preferCloud = preferCloud)
+            val category = when (_uiState.value.selectedCategory) {
+                "Dresses" -> GarmentCategory.DRESS
+                "Bottoms" -> GarmentCategory.LOWER
+                "Outerwear" -> GarmentCategory.OUTERWEAR
+                else -> GarmentCategory.UPPER
+            }
+            pipeline.executeTryOn(personImage, garmentImage, category = category, preferCloud = preferCloud)
                 .collect { state ->
                     _tryOnState.value = state
 
@@ -151,3 +158,4 @@ data class HomeUiState(
     val isGpuConnected: Boolean = false,
     val gpuBackendName: String = ""
 )
+
