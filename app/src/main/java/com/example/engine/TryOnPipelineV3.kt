@@ -87,6 +87,8 @@ class TryOnPipelineV3(
                 .build()
             poseLandmarker = PoseLandmarker.createFromOptions(context, poseOptions)
             Log.d(TAG, "PoseLandmarker (lite) initialized")
+        } catch (e: LinkageError) {
+            Log.w(TAG, "Pose model unavailable on this ABI: ${e.message}")
         } catch (e: Exception) {
             Log.w(TAG, "Pose model unavailable: ${e.message}")
         }
@@ -103,6 +105,9 @@ class TryOnPipelineV3(
                 .build()
             imageSegmenter = ImageSegmenter.createFromOptions(context, segOptions)
             Log.d(TAG, "SelfieMulticlass segmenter initialized")
+        } catch (e: LinkageError) {
+            Log.w(TAG, "SelfieMulticlass unavailable on this ABI: ${e.message}")
+            imageSegmenter = null
         } catch (e: Exception) {
             Log.w(TAG, "SelfieMulticlass segmenter unavailable: ${e.message}")
             imageSegmenter = null
