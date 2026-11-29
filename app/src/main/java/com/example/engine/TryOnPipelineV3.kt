@@ -199,12 +199,14 @@ class TryOnPipelineV3(
         val result = personImage.copy(Bitmap.Config.ARGB_8888, true)!!
         val canvas = Canvas(result)
 
+        val isolatedGarment = isolateLightBackground(garmentImage)
         val scaledGarment = Bitmap.createScaledBitmap(
-            garmentImage, bodyRect.width(), bodyRect.height(), true
+            isolatedGarment, bodyRect.width(), bodyRect.height(), true
         )
+        if (isolatedGarment !== garmentImage) isolatedGarment.recycle()
 
         val paint = Paint().apply {
-            alpha = 220
+            alpha = 255
             isFilterBitmap = true
             isDither = true
         }
@@ -214,6 +216,43 @@ class TryOnPipelineV3(
 
         emit(TryOnState.EnhancingImage("Applying enhancements", 0.8f))
         return imageEnhancer.enhanceTryOnResult(result, personImage)
+    }
+
+    /** Removes a plain white product-photo background and crops to the garment silhouette. */
+    private fun isolateLightBackground(source: Bitmap): Bitmap {
+        val width = source.width
+        val height = source.height
+        val pixels = IntArray(width * height)
+        source.getPixels(pixels, 0, width, 0, 0, width, height)
+        var left = width
+        var top = height
+        var right = -1
+        var bottom = -1
+        for (index in pixels.indices) {
+            val color = pixels[index]
+            val alpha = android.graphics.Color.alpha(color)
+            val red = android.graphics.Color.red(color)
+            val green = android.graphics.Color.green(color)
+            val blue = android.graphics.Color.blue(color)
+            val light = min(red, min(green, blue))
+            val spread = max(red, max(green, blue)) - light
+            if (light >= 238 && spread <= 32) {
+                pixels[index] = android.graphics.Color.TRANSPARENT
+            } else if (alpha > 16) {
+                val x = index % width
+                val y = index / width
+                left = min(left, x)
+                top = min(top, y)
+                right = max(right, x)
+                bottom = max(bottom, y)
+            }
+        }
+        if (right < left || bottom < top) return source
+        val isolated = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        isolated.setPixels(pixels, 0, width, 0, 0, width, height)
+        val cropped = Bitmap.createBitmap(isolated, left, top, right - left + 1, bottom - top + 1)
+        isolated.recycle()
+        return cropped
     }
 
     // ---------------------------------------------------------------- tier 2: on-device AI
@@ -299,6 +338,7 @@ class TryOnPipelineV3(
      * falls back to heuristic rectangle detection.
      */
     private fun detectBodyRegionSafe(bitmap: Bitmap, category: GarmentCategory): Rect {
+        if (poseLandmarker == null) return detectBodyRegionHeuristic(bitmap, category)
         return try {
             val mpImage = BitmapImageBuilder(bitmap).build()
             try {
@@ -311,6 +351,9 @@ class TryOnPipelineV3(
             } finally {
                 mpImage.close()
             }
+        } catch (e: LinkageError) {
+            Log.w(TAG, "Pose detection unavailable on this ABI; using heuristic fallback")
+            detectBodyRegionHeuristic(bitmap, category)
         } catch (e: Exception) {
             Log.w(TAG, "Pose detection failed, using heuristic fallback")
             detectBodyRegionHeuristic(bitmap, category)
@@ -386,8 +429,8 @@ class TryOnPipelineV3(
                 (w * 0.8).toInt(), (h * 0.9).toInt()
             )
             GarmentCategory.DRESS -> Rect(
-                (w * 0.15).toInt(), (h * 0.12).toInt(),
-                (w * 0.85).toInt(), (h * 0.88).toInt()
+                (w * 0.34).toInt(), (h * 0.37).toInt(),
+                (w * 0.66).toInt(), (h * 0.84).toInt()
             )
             else -> Rect(
                 (w * 0.15).toInt(), (h * 0.15).toInt(),
@@ -399,6 +442,7 @@ class TryOnPipelineV3(
     // ---------------------------------------------------------------- segmentation helpers
 
     private fun getSegmentationMask(bitmap: Bitmap): ByteArray? {
+        if (imageSegmenter == null) return null
         var inputImage: com.google.mediapipe.framework.image.MPImage? = null
         var categoryMask: com.google.mediapipe.framework.image.MPImage? = null
         return try {
@@ -410,6 +454,9 @@ class TryOnPipelineV3(
                 ?: return null
             val buffer = ByteBufferExtractor.extract(categoryMask).apply { rewind() }
             ByteArray(buffer.remaining()).also(buffer::get)
+        } catch (e: LinkageError) {
+            Log.w(TAG, "Segmentation unavailable on this ABI: ${e.message}")
+            null
         } catch (e: Exception) {
             Log.w(TAG, "Segmentation failed: ${e.message}")
             null
@@ -501,4 +548,5 @@ class TryOnPipelineV3(
         imageSegmenter?.close()
     }
 }
+
 
