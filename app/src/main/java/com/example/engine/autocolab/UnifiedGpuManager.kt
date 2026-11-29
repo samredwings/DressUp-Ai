@@ -261,7 +261,17 @@ class UnifiedGpuManager(
     fun connectToBackend(backendId: String) {
         val backend = BACKENDS.find { it.id == backendId }
             ?: throw IllegalArgumentException("Unknown backend: $backendId")
-        connectToBackend(backend)
+        scope.launch {
+            try {
+                connectToBackend(backend)
+            } catch (e: Exception) {
+                Log.e(TAG, "Backend connection failed", e)
+                _state.value = UnifiedState.Failed(
+                    reason = e.message ?: "Backend connection failed",
+                    fallbackOptions = listOf("huggingface", "colab", "kaggle")
+                )
+            }
+        }
     }
 
     private suspend fun connectToBackend(backend: BackendInfo) {
@@ -545,3 +555,4 @@ class UnifiedGpuManager(
      */
     fun isConnected(): Boolean = _state.value is UnifiedState.Connected
 }
+

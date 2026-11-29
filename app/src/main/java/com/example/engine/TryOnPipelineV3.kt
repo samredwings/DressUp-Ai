@@ -13,6 +13,7 @@ import com.example.data.TryOnHistoryEntity
 import com.example.engine.autocolab.HuggingFaceManager
 import com.example.engine.autocolab.UnifiedGpuManager
 import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import java.io.File
 import java.io.FileOutputStream
@@ -97,7 +99,7 @@ class TryOnPipelineV3(
             val segOptions = ImageSegmenter.ImageSegmenterOptions.builder()
                 .setBaseOptions(segBaseOptions)
                 .setRunningMode(RunningMode.IMAGE)
-                .setOutputType(ImageSegmenter.ImageSegmenterOptions.OutputType.CATEGORY_MASK)
+                .setOutputCategoryMask(true)
                 .build()
             imageSegmenter = ImageSegmenter.createFromOptions(context, segOptions)
             Log.d(TAG, "SelfieMulticlass segmenter initialized")
@@ -150,13 +152,13 @@ class TryOnPipelineV3(
 
             val result = when {
                 preferCloud || mode == DeviceProfiler.ProcessingMode.FREE_CLOUD -> {
-                    executeCloudTier(personImage, garmentImage, category, emit)
+                    executeCloudTier(personImage, garmentImage, category) { state -> emit(state) }
                 }
                 mode == DeviceProfiler.ProcessingMode.ON_DEVICE_AI -> {
-                    executeOnDeviceTier(personImage, garmentImage, category, emit)
+                    executeOnDeviceTier(personImage, garmentImage, category) { state -> emit(state) }
                 }
                 else -> {
-                    executeUltraLightTier(personImage, garmentImage, category, emit)
+                    executeUltraLightTier(personImage, garmentImage, category) { state -> emit(state) }
                 }
             }
 
@@ -294,12 +296,15 @@ class TryOnPipelineV3(
     private fun detectBodyRegionSafe(bitmap: Bitmap, category: GarmentCategory): Rect {
         return try {
             val mpImage = BitmapImageBuilder(bitmap).build()
-            val result = poseLandmarker?.detect(mpImage)
-            val landmarks = result?.poseLandmarks()?.firstOrNull()
-            if (landmarks != null && landmarks.size >= 33) {
-                detectBodyRegionFromLandmarks(bitmap, landmarks, category)
-            } else {
-                detectBodyRegionHeuristic(bitmap, category)
+            try {
+                val landmarks = poseLandmarker?.detect(mpImage)?.landmarks()?.firstOrNull()
+                if (landmarks != null && landmarks.size >= 33) {
+                    detectBodyRegionFromLandmarks(bitmap, landmarks, category)
+                } else {
+                    detectBodyRegionHeuristic(bitmap, category)
+                }
+            } finally {
+                mpImage.close()
             }
         } catch (e: Exception) {
             Log.w(TAG, "Pose detection failed, using heuristic fallback")
@@ -389,15 +394,23 @@ class TryOnPipelineV3(
     // ---------------------------------------------------------------- segmentation helpers
 
     private fun getSegmentationMask(bitmap: Bitmap): ByteArray? {
+        var inputImage: com.google.mediapipe.framework.image.MPImage? = null
+        var categoryMask: com.google.mediapipe.framework.image.MPImage? = null
         return try {
-            val mpImage = BitmapImageBuilder(bitmap).build()
-            val result = imageSegmenter?.segment(mpImage)
-            val mask = result?.categoryMask()?.get()
-            result?.close()
-            mask
+            inputImage = BitmapImageBuilder(bitmap).build()
+            categoryMask = imageSegmenter
+                ?.segment(inputImage)
+                ?.categoryMask()
+                ?.orElse(null)
+                ?: return null
+            val buffer = ByteBufferExtractor.extract(categoryMask).apply { rewind() }
+            ByteArray(buffer.remaining()).also(buffer::get)
         } catch (e: Exception) {
             Log.w(TAG, "Segmentation failed: ${e.message}")
             null
+        } finally {
+            categoryMask?.close()
+            inputImage?.close()
         }
     }
 
@@ -483,3 +496,4 @@ class TryOnPipelineV3(
         imageSegmenter?.close()
     }
 }
+

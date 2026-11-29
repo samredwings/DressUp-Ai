@@ -1,13 +1,16 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlin.kapt)
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.kapt")
     alias(libs.plugins.hilt.android.plugin)
 }
 
+
+
 android {
     namespace = "com.example.dressup"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.example.dressup"
@@ -121,3 +124,4 @@ dependencies {
 kapt {
     correctErrorTypes = true
 }
+

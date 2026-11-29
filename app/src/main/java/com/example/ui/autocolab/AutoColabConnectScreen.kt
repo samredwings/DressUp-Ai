@@ -81,6 +81,10 @@ fun AutoColabConnectScreen(
                     )
                 }
 
+                is AutoColabManager.ConnectionState.PollingForUrl -> {
+                    PollingContent()
+                }
+
                 is AutoColabManager.ConnectionState.Connected -> {
                     ConnectedContent(
                         endpointUrl = currentState.endpointUrl,
@@ -201,6 +205,22 @@ private fun GeneratingCodeContent() {
             "Generating a secure pairing code...",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun PollingContent() {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        CircularProgressIndicator()
+        Text("Waiting for the Colab backend to become ready")
+        Text(
+            "The app will connect automatically when the endpoint is available.",
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -455,3 +475,4 @@ private fun InfoRow(label: String, value: String) {
         )
     }
 }
+

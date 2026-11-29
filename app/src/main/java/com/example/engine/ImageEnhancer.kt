@@ -9,6 +9,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.renderscript.Allocation
@@ -291,3 +292,4 @@ class ImageEnhancer(private val context: Context) {
         // Nothing to clean up for pure Android implementation
     }
 }
+
