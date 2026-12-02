@@ -158,4 +158,3 @@ data class HomeUiState(
     val isGpuConnected: Boolean = false,
     val gpuBackendName: String = ""
 )
-
