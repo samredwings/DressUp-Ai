@@ -13,6 +13,12 @@ import java.util.regex.Pattern
  */
 class DeviceProfiler(private val context: Context) {
 
+    enum class ProcessingMode {
+        ULTRA_LIGHT,
+        ON_DEVICE_AI,
+        FREE_CLOUD
+    }
+
     data class DeviceCapability(
         val totalRamMB: Long,
         val availableRamMB: Long,
@@ -25,7 +31,7 @@ class DeviceProfiler(private val context: Context) {
         val supportsMode1: Boolean = true,  // Ultra-light: always works
         val supportsMode2: Boolean,            // On-device AI
         val supportsMode3: Boolean = true,   // Free cloud: always works (needs internet)
-        val recommendedMode: TryOnPipelineV3.ProcessingMode
+        val recommendedMode: ProcessingMode
     )
 
     /**
@@ -48,8 +54,8 @@ class DeviceProfiler(private val context: Context) {
         }
 
         val recommendedMode = when {
-            totalRam >= 4096 && supportsMode2 -> TryOnPipelineV3.ProcessingMode.ON_DEVICE_AI
-            else -> TryOnPipelineV3.ProcessingMode.ULTRA_LIGHT
+            totalRam >= 4096 && supportsMode2 -> ProcessingMode.ON_DEVICE_AI
+            else -> ProcessingMode.ULTRA_LIGHT
         }
 
         return DeviceCapability(
@@ -65,6 +71,10 @@ class DeviceProfiler(private val context: Context) {
             recommendedMode = recommendedMode
         )
     }
+
+    fun recommendProcessingMode(): ProcessingMode = analyze().recommendedMode
+
+    fun getDeviceCapability(): DeviceCapability = analyze()
 
     /**
      * Returns a human-readable summary of device capabilities.
@@ -102,7 +112,7 @@ class DeviceProfiler(private val context: Context) {
                 val reader = RandomAccessFile("/proc/meminfo", "r")
                 val line = reader.readLine()
                 reader.close()
-                val matcher = Pattern.compile("(\d+)").matcher(line)
+                val matcher = Pattern.compile("(\\d+)").matcher(line)
                 if (matcher.find()) {
                     matcher.group(1).toLong() / 1024  // Convert KB to MB
                 } else {
@@ -176,3 +186,4 @@ class DeviceProfiler(private val context: Context) {
         )
     }
 }
+

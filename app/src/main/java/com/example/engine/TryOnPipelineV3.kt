@@ -1,212 +1,6 @@
-package com.example.engine
-
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
-import android.graphics.Rect
-import android.util.Log
-import com.example.data.GarmentCategory
-import com.example.data.TryOnHistoryEntity
-import com.example.engine.autocolab.HuggingFaceManager
-import com.example.engine.autocolab.UnifiedGpuManager
-import com.google.mediapipe.framework.image.BitmapImageBuilder
-import com.google.mediapipe.tasks.core.BaseOptions
-import com.google.mediapipe.tasks.vision.core.RunningMode
-import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
-import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.isActive
-import java.io.File
-import java.io.FileOutputStream
-import kotlin.math.max
-import kotlin.math.min
-
-/**
- * PRODUCTION-GRADE TRY-ON PIPELINE V3
- *
- * Uses SelfieMulticlass (category 4 = clothes) for precise garment replacement.
- * Emits TryOnState via Flow for real-time UI progress tracking.
- *
- * 3-Tier architecture with automatic fallback:
- *   Tier 1: Ultra-Light (heuristic body region + Canvas overlay)
- *   Tier 2: On-Device AI (Pose landmarks + SelfieMulticlass clothes segmentation)
- *   Tier 3: Free Cloud GPU (HuggingFace / Colab / Kaggle via UnifiedGpuManager)
- *
- * All processing runs on Dispatchers.IO via flowOn().
- */
-class TryOnPipelineV3(
-    private val context: Context,
-    private val unifiedGpuManager: UnifiedGpuManager,
-    private val freeCloudClient: FreeCloudClient
-) {
-
-    companion object {
-        private const val TAG = "TryOnPipelineV3"
-
-        // SelfieMulticlass category indices
-        private const val CATEGORY_BACKGROUND = 0
-        private const val CATEGORY_HAIR = 1
-        private const val CATEGORY_BODY_SKIN = 2
-        private const val CATEGORY_FACE_SKIN = 3
-        private const val CATEGORY_CLOTHES = 4
-        private const val CATEGORY_OTHERS = 5
-    }
-
-    private val deviceProfiler = DeviceProfiler(context)
-    private val imageEnhancer = ImageEnhancer(context)
-    private val hfManager = HuggingFaceManager(context)
-
-    private var poseLandmarker: PoseLandmarker? = null
-    private var imageSegmenter: ImageSegmenter? = null
-
-    init {
-        initializeMediaPipe()
-    }
-
-    private fun initializeMediaPipe() {
-        // Pose Landmarker (lite) - for body landmark detection
-        try {
-            val baseOptions = BaseOptions.builder()
-                .setModelAssetPath("pose_landmarker_lite.task")
-                .build()
-            val poseOptions = PoseLandmarker.PoseLandmarkerOptions.builder()
-                .setBaseOptions(baseOptions)
-                .setRunningMode(RunningMode.IMAGE)
-                .setNumPoses(1)
-                .setMinPoseDetectionConfidence(0.5f)
-                .setMinPosePresenceConfidence(0.5f)
-                .setMinTrackingConfidence(0.5f)
-                .build()
-            poseLandmarker = PoseLandmarker.createFromOptions(context, poseOptions)
-            Log.d(TAG, "PoseLandmarker (lite) initialized")
-        } catch (e: Exception) {
-            Log.w(TAG, "Pose model unavailable: ${e.message}")
-        }
-
-        // SelfieMulticlass segmenter - for clothes region isolation
-        try {
-            val segBaseOptions = BaseOptions.builder()
-                .setModelAssetPath("selfie_multiclass_256.tflite")
-                .build()
-            val segOptions = ImageSegmenter.ImageSegmenterOptions.builder()
-                .setBaseOptions(segBaseOptions)
-                .setRunningMode(RunningMode.IMAGE)
-                .setOutputType(ImageSegmenter.ImageSegmenterOptions.OutputType.CATEGORY_MASK)
-                .build()
-            imageSegmenter = ImageSegmenter.createFromOptions(context, segOptions)
-            Log.d(TAG, "SelfieMulticlass segmenter initialized")
-        } catch (e: Exception) {
-            Log.w(TAG, "SelfieMulticlass segmenter unavailable: ${e.message}")
-            imageSegmenter = null
-        }
-    }
-
-    /**
-     * Main entry point. Executes try-on with real-time state emission.
-     *
-     * @param personImage The user's photo
-     * @param garmentImage The garment to try on
-     * @param category Garment category for body region detection
-     * @param preferCloud If true, attempts cloud generation first
-     */
-    fun executeTryOn(
-        personImage: Bitmap,
-        garmentImage: Bitmap,
-        category: GarmentCategory = GarmentCategory.UPPER,
-        preferCloud: Boolean = false
-    ): Flow<TryOnState> = flow {
-        val startTime = System.currentTimeMillis()
-
-        if (!currentCoroutineContext().isActive) {
-            emit(TryOnState.Cancelled())
-            return@flow
-        }
-
-        emit(TryOnState.Preprocessing("Loading and validating images", 0.05f))
-
-        try {
-            // Validate inputs
-            if (personImage.width < 64 || personImage.height < 64) {
-                emit(TryOnState.Error("Person image too small. Minimum 64x64 required.", false))
-                return@flow
-            }
-            if (garmentImage.width < 64 || garmentImage.height < 64) {
-                emit(TryOnState.Error("Garment image too small. Minimum 64x64 required.", false))
-                return@flow
-            }
-
-            emit(TryOnState.Preprocessing("Analyzing device capability", 0.15f))
-            val mode = deviceProfiler.recommendProcessingMode()
-            val capability = deviceProfiler.getDeviceCapability()
-            Log.d(TAG, "Device: $capability, Mode: $mode")
-
-            emit(TryOnState.Preprocessing("Preparing images", 0.25f))
-
-            val result = when {
-                preferCloud || mode == DeviceProfiler.ProcessingMode.FREE_CLOUD -> {
-                    executeCloudTier(personImage, garmentImage, category, emit)
-                }
-                mode == DeviceProfiler.ProcessingMode.ON_DEVICE_AI -> {
-                    executeOnDeviceTier(personImage, garmentImage, category, emit)
-                }
-                else -> {
-                    executeUltraLightTier(personImage, garmentImage, category, emit)
-                }
-            }
-
-            if (result != null) {
-                emit(TryOnState.SavingResult("Saving result", 0.95f))
-                val uri = saveBitmapToCache(result)
-                val elapsed = System.currentTimeMillis() - startTime
-                emit(TryOnState.Success(result, uri, elapsed, if (preferCloud) "huggingface" else "local"))
-            }
-
-        } catch (e: Exception) {
-            Log.e(TAG, "Pipeline error", e)
-            emit(TryOnState.Error(
-                message = e.message ?: "Unknown pipeline error",
-                recoverable = true,
-                fallbackOptions = listOf("huggingface", "ultra_light")
-            ))
-        }
-    }.flowOn(Dispatchers.IO)
-
-    // ---------------------------------------------------------------- tier 1: ultra-light
-
-    private suspend fun executeUltraLightTier(
-        personImage: Bitmap,
-        garmentImage: Bitmap,
-        category: GarmentCategory,
-        emit: suspend (TryOnState) -> Unit
-    ): Bitmap? {
-        emit(TryOnState.DetectingBody("Detecting body region", 0.3f))
-        val bodyRect = detectBodyRegionSafe(personImage, category)
-
-        emit(TryOnState.GarmentWarping("Positioning garment", 0.5f))
-        val result = personImage.copy(Bitmap.Config.ARGB_8888, true)!!
-        val canvas = Canvas(result)
-
-        val scaledGarment = Bitmap.createScaledBitmap(
-            garmentImage, bodyRect.width(), bodyRect.height(), true
-        )
-
-        val paint = Paint().apply {
-            alpha = 220
-            isFilterBitmap = true
-            isDither = true
-        }
-
-        canvas.drawBitmap(scaledGarment, bodyRect.left.toFloat(), bodyRect.top.toFloat(), paint)
-        scaledGarment.recycle()
-
-        emit(TryOnState.EnhancingImage("Applying enhancements", 0.8f))
-        return imageEnhancer.enhanceTryOnResult(result, personImage)
+ Bitmap.createBitmap(isolated, left, top, right - left + 1, bottom - top + 1)
+        isolated.recycle()
+        return cropped
     }
 
     // ---------------------------------------------------------------- tier 2: on-device AI
@@ -279,9 +73,11 @@ class TryOnPipelineV3(
             emit(TryOnState.EnhancingImage("Post-processing result", 0.85f))
             imageEnhancer.enhanceTryOnResult(generated, personImage)
         } catch (e: Exception) {
-            Log.w(TAG, "Cloud generation failed, falling back to on-device", e)
-            emit(TryOnState.Preprocessing("Cloud failed, switching to on-device", 0.25f))
-            executeOnDeviceTier(personImage, garmentImage, category, emit)
+            Log.e(TAG, "Hosted try-on failed", e)
+            throw IllegalStateException(
+                "Cloud try-on failed: ${e.message ?: "the provider returned no result"}. Retry or choose on-device mode.",
+                e
+            )
         }
     }
 
@@ -292,15 +88,22 @@ class TryOnPipelineV3(
      * falls back to heuristic rectangle detection.
      */
     private fun detectBodyRegionSafe(bitmap: Bitmap, category: GarmentCategory): Rect {
+        if (poseLandmarker == null) return detectBodyRegionHeuristic(bitmap, category)
         return try {
             val mpImage = BitmapImageBuilder(bitmap).build()
-            val result = poseLandmarker?.detect(mpImage)
-            val landmarks = result?.poseLandmarks()?.firstOrNull()
-            if (landmarks != null && landmarks.size >= 33) {
-                detectBodyRegionFromLandmarks(bitmap, landmarks, category)
-            } else {
-                detectBodyRegionHeuristic(bitmap, category)
+            try {
+                val landmarks = poseLandmarker?.detect(mpImage)?.landmarks()?.firstOrNull()
+                if (landmarks != null && landmarks.size >= 33) {
+                    detectBodyRegionFromLandmarks(bitmap, landmarks, category)
+                } else {
+                    detectBodyRegionHeuristic(bitmap, category)
+                }
+            } finally {
+                mpImage.close()
             }
+        } catch (e: LinkageError) {
+            Log.w(TAG, "Pose detection unavailable on this ABI; using heuristic fallback")
+            detectBodyRegionHeuristic(bitmap, category)
         } catch (e: Exception) {
             Log.w(TAG, "Pose detection failed, using heuristic fallback")
             detectBodyRegionHeuristic(bitmap, category)
@@ -376,8 +179,8 @@ class TryOnPipelineV3(
                 (w * 0.8).toInt(), (h * 0.9).toInt()
             )
             GarmentCategory.DRESS -> Rect(
-                (w * 0.15).toInt(), (h * 0.12).toInt(),
-                (w * 0.85).toInt(), (h * 0.88).toInt()
+                (w * 0.34).toInt(), (h * 0.37).toInt(),
+                (w * 0.66).toInt(), (h * 0.84).toInt()
             )
             else -> Rect(
                 (w * 0.15).toInt(), (h * 0.15).toInt(),
@@ -389,15 +192,27 @@ class TryOnPipelineV3(
     // ---------------------------------------------------------------- segmentation helpers
 
     private fun getSegmentationMask(bitmap: Bitmap): ByteArray? {
+        if (imageSegmenter == null) return null
+        var inputImage: com.google.mediapipe.framework.image.MPImage? = null
+        var categoryMask: com.google.mediapipe.framework.image.MPImage? = null
         return try {
-            val mpImage = BitmapImageBuilder(bitmap).build()
-            val result = imageSegmenter?.segment(mpImage)
-            val mask = result?.categoryMask()?.get()
-            result?.close()
-            mask
+            inputImage = BitmapImageBuilder(bitmap).build()
+            categoryMask = imageSegmenter
+                ?.segment(inputImage)
+                ?.categoryMask()
+                ?.orElse(null)
+                ?: return null
+            val buffer = ByteBufferExtractor.extract(categoryMask).apply { rewind() }
+            ByteArray(buffer.remaining()).also(buffer::get)
+        } catch (e: LinkageError) {
+            Log.w(TAG, "Segmentation unavailable on this ABI: ${e.message}")
+            null
         } catch (e: Exception) {
             Log.w(TAG, "Segmentation failed: ${e.message}")
             null
+        } finally {
+            categoryMask?.close()
+            inputImage?.close()
         }
     }
 
@@ -483,3 +298,4 @@ class TryOnPipelineV3(
         imageSegmenter?.close()
     }
 }
+
