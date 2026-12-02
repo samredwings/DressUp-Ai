@@ -30,6 +30,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.data.GarmentCategory
 import com.example.ui.HomeScreen
 import com.example.ui.TryOnViewModel
 import com.example.ui.autocolab.UnifiedGpuConnectScreen
@@ -67,8 +68,8 @@ class MainActivity : ComponentActivity() {
                             onConnectGpu = {
                                 navController.navigate("unified-gpu")
                             },
-                            onTryOn = { personImage, garmentImage ->
-                                viewModel.startTryOn(personImage, garmentImage)
+                            onTryOn = { personImage, garmentImage, category ->
+                                viewModel.startTryOn(personImage, garmentImage, category)
                             },
                             onWardrobe = {
                                 navController.navigate("wardrobe")

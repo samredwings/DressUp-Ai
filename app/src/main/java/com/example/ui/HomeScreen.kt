@@ -1,4 +1,481 @@
-tical = 4.dp),
+package com.example.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.data.TryOnHistoryEntity
+import com.example.data.GarmentCategory
+import com.example.engine.TryOnState
+import com.example.ui.theme.Purple40
+import com.example.ui.theme.Purple80
+
+/**
+ * HOME SCREEN - Production-Grade Market Standard UI
+ *
+ * Connected to TryOnViewModel via UDF pattern.
+ * All state is passed in as parameters; no local business logic.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    uiState: HomeUiState,
+    tryOnState: TryOnState,
+    wardrobeCount: Int,
+    recentHistory: List<TryOnHistoryEntity>,
+    onConnectGpu: () -> Unit,
+    onTryOn: (Bitmap, Bitmap, GarmentCategory) -> Unit,
+    onWardrobe: () -> Unit,
+    onHistory: () -> Unit,
+    onCategorySelected: (String) -> Unit,
+    onResetTryOn: () -> Unit
+) {
+    val scrollState = rememberScrollState()
+    var selectedCategory by remember { mutableStateOf(uiState.selectedCategory) }
+    var showTryOnDialog by remember { mutableStateOf(false) }
+    var showResultDialog by remember { mutableStateOf(false) }
+    var selectedTryOnCategory by remember { mutableStateOf(GarmentCategory.DRESS) }
+    var showGarmentCategoryMenu by remember { mutableStateOf(false) }
+    var selectedPersonImage by remember { mutableStateOf<Bitmap?>(null) }
+    var selectedGarmentImage by remember { mutableStateOf<Bitmap?>(null) }
+    var selectingPersonImage by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val bitmap = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (selectingPersonImage) selectedPersonImage = bitmap else selectedGarmentImage = bitmap
+        }
+    }
+
+    LaunchedEffect(tryOnState) {
+        if (tryOnState is TryOnState.Success) showResultDialog = true
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = Purple40,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Dress-Up AI",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onConnectGpu) {
+                        BadgedBox(
+                            badge = {
+                                Badge(containerColor = Color(0xFF4CAF50)) {
+                                    Text("Free", fontSize = 8.sp)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Memory,
+                                contentDescription = "GPU"
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { showTryOnDialog = true },
+                icon = { Icon(Icons.Default.CameraAlt, null) },
+                text = { Text("AI Try-On") },
+                containerColor = Purple40,
+                contentColor = Color.White
+            )
+        }
+    ) { padding ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .padding(padding)
+                    .verticalScroll(scrollState)
+                    .fillMaxSize()
+            ) {
+                HeroBanner(onTryOn = { showTryOnDialog = true })
+
+                CategoryChips(
+                    selected = selectedCategory,
+                    onSelect = {
+                        selectedCategory = it
+                        onCategorySelected(it)
+                    }
+                )
+
+                FeaturedOutfitsSection()
+
+                QuickActionsGrid(
+                    wardrobeCount = wardrobeCount,
+                    historyCount = recentHistory.size,
+                    onWardrobe = onWardrobe,
+                    onHistory = onHistory,
+                    onConnectGpu = onConnectGpu
+                )
+
+                RecentTryOnsSection(
+                    history = recentHistory,
+                    onViewAll = onHistory
+                )
+
+                HowItWorksSection()
+
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+
+            // Pipeline progress overlay
+            if (tryOnState !is TryOnState.Idle && tryOnState !is TryOnState.Success && tryOnState !is TryOnState.Error) {
+                PipelineProgressOverlay(
+                    state = tryOnState,
+                    onCancel = onResetTryOn
+                )
+            }
+
+            // Error snackbar
+            if (tryOnState is TryOnState.Error) {
+                val error = tryOnState as TryOnState.Error
+                ErrorSnackbar(
+                    message = error.message,
+                    onDismiss = onResetTryOn,
+                    onRetry = {
+                        val person = selectedPersonImage
+                        val garment = selectedGarmentImage
+                        if (person != null && garment != null) {
+                            onTryOn(person, garment, selectedTryOnCategory)
+                        } else {
+                            onResetTryOn()
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    if (showTryOnDialog) {
+        AlertDialog(
+            onDismissRequest = { showTryOnDialog = false },
+            title = { Text("Choose photos for your try-on") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ImageSelectionRow("Person photo", selectedPersonImage) {
+                        selectingPersonImage = true
+                        imagePicker.launch("image/*")
+                    }
+                    ImageSelectionRow("Dress photo", selectedGarmentImage) {
+                        selectingPersonImage = false
+                        imagePicker.launch("image/*")
+                    }
+                    Text("Garment type", style = MaterialTheme.typography.labelLarge)
+                    Box {
+                        OutlinedButton(onClick = { showGarmentCategoryMenu = true }) {
+                            Text(
+                                when (selectedTryOnCategory) {
+                                    GarmentCategory.DRESS -> "Dress"
+                                    GarmentCategory.UPPER -> "Top"
+                                    GarmentCategory.LOWER -> "Bottoms"
+                                    GarmentCategory.OUTERWEAR -> "Outerwear"
+                                    GarmentCategory.UNDEFINED -> "Dress"
+                                }
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showGarmentCategoryMenu,
+                            onDismissRequest = { showGarmentCategoryMenu = false }
+                        ) {
+                            listOf(
+                                GarmentCategory.DRESS to "Dress",
+                                GarmentCategory.UPPER to "Top",
+                                GarmentCategory.LOWER to "Bottoms",
+                                GarmentCategory.OUTERWEAR to "Outerwear"
+                            ).forEach { (category, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        selectedTryOnCategory = category
+                                        showGarmentCategoryMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "Choose a clear, full-body photo and a separate photo of the selected garment type.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = selectedPersonImage != null && selectedGarmentImage != null,
+                    onClick = {
+                        val person = selectedPersonImage
+                        val garment = selectedGarmentImage
+                        if (person != null && garment != null) {
+                            showTryOnDialog = false
+                            onTryOn(person, garment, selectedTryOnCategory)
+                        }
+                    }
+                ) { Text("Change attire") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTryOnDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    val result = tryOnState as? TryOnState.Success
+    if (showResultDialog && result != null && selectedPersonImage != null) {
+        AlertDialog(
+            onDismissRequest = {
+                showResultDialog = false
+                onResetTryOn()
+            },
+            title = { Text("Before and after") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Before", style = MaterialTheme.typography.labelLarge)
+                            Image(
+                                bitmap = selectedPersonImage!!.asImageBitmap(),
+                                contentDescription = "Before try-on",
+                                modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("After", style = MaterialTheme.typography.labelLarge)
+                            Image(
+                                bitmap = result.resultBitmap.asImageBitmap(),
+                                contentDescription = "After try-on",
+                                modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
+                    Text("Processed in ${result.processingTimeMs} ms · ${result.backendUsed}", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showResultDialog = false
+                    onResetTryOn()
+                }) { Text("Done") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ImageSelectionRow(label: String, image: Bitmap?, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        if (image != null) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = label,
+                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+        } else {
+            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(if (image == null) "Select $label" else "Change $label")
+    }
+}
+
+@Composable
+private fun HeroBanner(onTryOn: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+            .height(200.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Purple40, Purple80.copy(alpha = 0.8f))
+                )
+            )
+            .clickable { onTryOn() }
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(24.dp)
+                .fillMaxSize(),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                "AI Virtual Try-On",
+                color = Color.White,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "See clothes on you instantly",
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 16.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = onTryOn,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Purple40
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Try Now", fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 40.dp, y = 40.dp)
+                .size(140.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.1f))
+        )
+    }
+}
+
+@Composable
+private fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
+    val categories = listOf(
+        "All" to Icons.Default.Apps,
+        "Dresses" to Icons.Default.Female,
+        "Tops" to Icons.Default.Checkroom,
+        "Bottoms" to Icons.Default.Male,
+        "Outerwear" to Icons.Default.Layers
+    )
+    LazyRow(
+        modifier = Modifier.padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp)
+    ) {
+        items(categories) { (name, icon) ->
+            val isSelected = name == selected
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelect(name) },
+                label = { Text(name) },
+                leadingIcon = if (isSelected) {
+                    { Icon(icon, null, modifier = Modifier.size(18.dp)) }
+                } else null,
+                modifier = Modifier.height(36.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeaturedOutfitsSection() {
+    Column(modifier = Modifier.padding(16.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Trending Now",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            TextButton(onClick = {}) { Text("See All") }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(featuredOutfits) { outfit ->
+                OutfitCard(outfit)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OutfitCard(outfit: OutfitItem) {
+    Card(
+        modifier = Modifier
+            .width(160.dp)
+            .clickable { },
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp)
+                    .background(Color(0xFFF5F5F5))
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Checkroom,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(48.dp),
+                    tint = Color.Gray.copy(alpha = 0.5f)
+                )
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = Purple40
+                ) {
+                    Text(
+                        "AI",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
@@ -333,11 +810,37 @@ private fun ErrorSnackbar(
     onDismiss: () -> Unit,
     onRetry: () -> Unit
 ) {
-    // Handled by Scaffold snackbar host in production
-    // Simplified inline display for now
     LaunchedEffect(message) {
-        kotlinx.coroutines.delay(3000)
+        kotlinx.coroutines.delay(10000)
         onDismiss()
+    }
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.errorContainer,
+            tonalElevation = 6.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    message,
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                TextButton(onClick = onRetry) { Text("Retry") }
+                TextButton(onClick = onDismiss) { Text("Dismiss") }
+            }
+        }
     }
 }
 

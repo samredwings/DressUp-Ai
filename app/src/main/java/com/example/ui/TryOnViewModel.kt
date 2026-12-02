@@ -75,17 +75,21 @@ class TryOnViewModel @Inject constructor(
 
     // ---------------------------------------------------------------- user actions
 
-    fun startTryOn(personImage: Bitmap, garmentImage: Bitmap, preferCloud: Boolean = false) {
+    fun startTryOn(
+        personImage: Bitmap,
+        garmentImage: Bitmap,
+        garmentCategory: GarmentCategory = GarmentCategory.DRESS,
+        preferCloud: Boolean = false
+    ) {
         viewModelScope.launch {
             _tryOnState.value = TryOnState.Preprocessing("Starting...", 0f)
 
-            val category = when (_uiState.value.selectedCategory) {
-                "Dresses" -> GarmentCategory.DRESS
-                "Bottoms" -> GarmentCategory.LOWER
-                "Outerwear" -> GarmentCategory.OUTERWEAR
-                else -> GarmentCategory.UPPER
-            }
-            pipeline.executeTryOn(personImage, garmentImage, category = category, preferCloud = preferCloud)
+            pipeline.executeTryOn(
+                personImage,
+                garmentImage,
+                category = garmentCategory,
+                preferCloud = preferCloud
+            )
                 .collect { state ->
                     _tryOnState.value = state
 
