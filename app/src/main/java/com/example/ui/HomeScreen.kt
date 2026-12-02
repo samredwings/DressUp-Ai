@@ -2,6 +2,10 @@ package com.example.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -16,6 +20,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,7 +35,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.TryOnHistoryEntity
+import com.example.data.GarmentCategory
 import com.example.engine.TryOnState
+import com.example.engine.TryOnBackendLabels
+import com.example.engine.calculateInSampleSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.ui.theme.Purple40
 import com.example.ui.theme.Purple80
 
@@ -48,7 +58,7 @@ fun HomeScreen(
     wardrobeCount: Int,
     recentHistory: List<TryOnHistoryEntity>,
     onConnectGpu: () -> Unit,
-    onTryOn: (Bitmap, Bitmap) -> Unit,
+    onTryOn: (Bitmap, Bitmap, GarmentCategory, Boolean) -> Unit,
     onWardrobe: () -> Unit,
     onHistory: () -> Unit,
     onCategorySelected: (String) -> Unit,
@@ -58,17 +68,47 @@ fun HomeScreen(
     var selectedCategory by remember { mutableStateOf(uiState.selectedCategory) }
     var showTryOnDialog by remember { mutableStateOf(false) }
     var showResultDialog by remember { mutableStateOf(false) }
+    var selectedTryOnCategory by remember { mutableStateOf(GarmentCategory.DRESS) }
+    var useHostedTryOn by rememberSaveable { mutableStateOf(false) }
+    var showGarmentCategoryMenu by remember { mutableStateOf(false) }
     var selectedPersonImage by remember { mutableStateOf<Bitmap?>(null) }
     var selectedGarmentImage by remember { mutableStateOf<Bitmap?>(null) }
+    var personImageError by remember { mutableStateOf<String?>(null) }
+    var garmentImageError by remember { mutableStateOf<String?>(null) }
+    var selectedPersonUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var selectedGarmentUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var selectingPersonImage by remember { mutableStateOf(true) }
     val context = LocalContext.current
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val bitmap = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-            }.getOrNull()
-            if (selectingPersonImage) selectedPersonImage = bitmap else selectedGarmentImage = bitmap
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (selectingPersonImage) {
+                selectedPersonImage = null
+                personImageError = null
+                selectedPersonUri = uri
+            } else {
+                selectedGarmentImage = null
+                garmentImageError = null
+                selectedGarmentUri = uri
+            }
         }
+    }
+
+    LaunchedEffect(selectedPersonUri) {
+        val uri = selectedPersonUri ?: return@LaunchedEffect
+        selectedPersonImage = withContext(Dispatchers.IO) {
+            runCatching { decodeSampledBitmap(context, uri) }.getOrNull()
+        }
+        personImageError = if (selectedPersonImage == null) "Couldn’t read this person photo. Choose a JPG, PNG, or WebP image." else null
+    }
+    LaunchedEffect(selectedGarmentUri) {
+        val uri = selectedGarmentUri ?: return@LaunchedEffect
+        selectedGarmentImage = withContext(Dispatchers.IO) {
+            runCatching { decodeSampledBitmap(context, uri) }.getOrNull()
+        }
+        garmentImageError = if (selectedGarmentImage == null) "Couldn’t read this garment photo. Choose a JPG, PNG, or WebP image." else null
     }
 
     LaunchedEffect(tryOnState) {
@@ -176,7 +216,15 @@ fun HomeScreen(
                 ErrorSnackbar(
                     message = error.message,
                     onDismiss = onResetTryOn,
-                    onRetry = { /* retry logic */ }
+                    onRetry = {
+                        val person = selectedPersonImage
+                        val garment = selectedGarmentImage
+                        if (person != null && garment != null) {
+                            onTryOn(person, garment, selectedTryOnCategory, useHostedTryOn)
+                        } else {
+                            onResetTryOn()
+                        }
+                    }
                 )
             }
         }
@@ -193,16 +241,79 @@ fun HomeScreen(
                 ) {
                     ImageSelectionRow("Person photo", selectedPersonImage) {
                         selectingPersonImage = true
-                        imagePicker.launch("image/*")
+                        imagePicker.launch(arrayOf("image/*"))
                     }
                     ImageSelectionRow("Dress photo", selectedGarmentImage) {
                         selectingPersonImage = false
-                        imagePicker.launch("image/*")
+                        imagePicker.launch(arrayOf("image/*"))
+                    }
+                    (personImageError ?: garmentImageError)?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Garment type", style = MaterialTheme.typography.labelLarge)
+                    Box {
+                        OutlinedButton(onClick = { showGarmentCategoryMenu = true }) {
+                            Text(
+                                when (selectedTryOnCategory) {
+                                    GarmentCategory.DRESS -> "Dress"
+                                    GarmentCategory.UPPER -> "Top"
+                                    GarmentCategory.LOWER -> "Bottoms"
+                                    GarmentCategory.OUTERWEAR -> "Outerwear"
+                                    GarmentCategory.UNDEFINED -> "Dress"
+                                }
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showGarmentCategoryMenu,
+                            onDismissRequest = { showGarmentCategoryMenu = false }
+                        ) {
+                            listOf(
+                                GarmentCategory.DRESS to "Dress",
+                                GarmentCategory.UPPER to "Top",
+                                GarmentCategory.LOWER to "Bottoms",
+                                GarmentCategory.OUTERWEAR to "Outerwear"
+                            ).forEach { (category, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        selectedTryOnCategory = category
+                                        showGarmentCategoryMenu = false
+                                    }
+                                )
+                            }
+                        }
                     }
                     Text(
-                        "Choose a clear, full-body photo and a separate photo of the dress.",
+                        "Choose a clear, full-body photo and a separate photo of the selected garment type.",
                         style = MaterialTheme.typography.bodySmall
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Hosted AI (optional)", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                if (useHostedTryOn) {
+                                    "Experimental remote processing; both selected photos are uploaded."
+                                } else {
+                                    "Off by default. Uses the local preview."
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = useHostedTryOn,
+                            onCheckedChange = { useHostedTryOn = it }
+                        )
+                    }
+                    if (useHostedTryOn) {
+                        Text(
+                            "The configured service may process or temporarily store these images. Continue only if you consent; result quality varies.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -213,7 +324,7 @@ fun HomeScreen(
                         val garment = selectedGarmentImage
                         if (person != null && garment != null) {
                             showTryOnDialog = false
-                            onTryOn(person, garment)
+                            onTryOn(person, garment, selectedTryOnCategory, useHostedTryOn)
                         }
                     }
                 ) { Text("Change attire") }
@@ -258,6 +369,17 @@ fun HomeScreen(
                         }
                     }
                     Text("Processed in ${result.processingTimeMs} ms · ${result.backendUsed}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        when {
+                            TryOnBackendLabels.isHosted(result.backendUsed) ->
+                                "Hosted AI processed both photos; output quality varies."
+                            result.backendUsed == TryOnBackendLabels.LOCAL_FALLBACK ->
+                                "Hosted processing failed. This is a rough local overlay fallback."
+                            else ->
+                                "Local preview uses a simple overlay, not photorealistic garment replacement."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             },
             confirmButton = {
@@ -766,11 +888,37 @@ private fun ErrorSnackbar(
     onDismiss: () -> Unit,
     onRetry: () -> Unit
 ) {
-    // Handled by Scaffold snackbar host in production
-    // Simplified inline display for now
     LaunchedEffect(message) {
-        kotlinx.coroutines.delay(3000)
+        kotlinx.coroutines.delay(10000)
         onDismiss()
+    }
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.errorContainer,
+            tonalElevation = 6.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    message,
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                TextButton(onClick = onRetry) { Text("Retry") }
+                TextButton(onClick = onDismiss) { Text("Dismiss") }
+            }
+        }
     }
 }
 
@@ -800,3 +948,24 @@ private fun formatTimeAgo(timestamp: Long): String {
     }
 }
 
+
+private fun decodeSampledBitmap(context: android.content.Context, uri: Uri): Bitmap? {
+    val resolver = context.contentResolver
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val source = ImageDecoder.createSource(resolver, uri)
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.setTargetSampleSize(
+                calculateInSampleSize(info.size.width, info.size.height, 1280)
+            )
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+    }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1280)
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+}

@@ -1,67 +1,72 @@
 # Dress-Up AI Roadmap
 
-**Status:** Audited against GitHub `main` on 2026-11-17  
-**Product direction:** Android virtual try-on application with optional cloud notebook backends.
+**Audit date:** 2026-12-02
+**Product:** Android virtual try-on with the existing local preview and optional hosted inference.
 
-Checkboxes reflect current source evidence. Source implementation is distinguished from deployment verification and end-to-end tests.
+This roadmap replaces the stale 2026-11-17 audit. Checkboxes distinguish verified behavior from source that exists but is not yet connected or proven.
 
-## Phase 0 — Build and deployment readiness
-- [ ] Restore the standard Gradle 8.13 wrapper JAR or document a verified alternative build path.
-- [ ] Verify a clean Android build with JDK 17, Android SDK 36, and the configured Android Gradle Plugin.
-- [ ] Deploy the hardened pairing server.
-- [ ] Update externally hosted Colab and Kaggle notebooks to the same pairing protocol.
-- [ ] Configure the Express API using the documented environment variables; keep protected endpoints fail-closed when the access token is absent.
-- [ ] Review authentication, pairing, token storage, transport security, and log redaction before release.
+## Priority 1 — Reproducible build and app startup
 
-**Audit note:** The wrapper JAR is absent. A local Gradle 8.10.2 attempt failed during Kotlin KAPT plugin classpath resolution; the required Gradle 8.13 wrapper build was not possible. The pairing server and notebooks are external deployment dependencies and were not live-verified. The Express API code returns 503 when `API_ACCESS_TOKEN` is missing/too short and authenticates selected protected routes, but production environment configuration was not inspected.
+- [x] Keep the checked-in Gradle wrapper and current Android/Kotlin toolchain; the prior missing-wrapper claim is stale.
+- [x] Run Android unit tests and assemble a debug APK in ParallelSandbox.
+- [x] Install and launch the debug APK on the x86_64 emulator.
+- [ ] Verify a signed release build and installation on physical devices.
+- [ ] Verify the deployed pairing server, notebooks, and production API configuration.
 
-**Exit criteria:** A clean reproducible Android build and a deployed backend/notebook set using one compatible protocol and secure configuration.
+**Evidence:** The Android sandbox built and installed the debug app. This does not certify a signed release or physical-device compatibility.
 
-## Phase 1 — Virtual try-on model readiness
-- [ ] Define the expected MediaPipe model assets, versions, and licensing.
-- [ ] Add a reliable model download/import and activation flow.
-- [ ] Verify model integrity and compatibility before activation.
-- [ ] Make the lightweight fallback path explicit to the user when models are unavailable.
-- [ ] Test segmentation/landmark behavior across varied image sizes, lighting, poses, and clothing.
+## Priority 2 — Person and garment selection, privacy, and result review
 
-**Audit note:** A `ModelManager` class contains model URLs, bounded downloads and progress events, and the pipeline has heuristic/lightweight fallbacks. However, the model manager has no application UI call sites, no model files are bundled in assets, and the active pipeline expects asset-path models. The complete download-to-activation UX and integrity verification are therefore not checked off. Fallback processing exists in code, but explicit user-facing model-unavailable guidance was not established.
+- [x] Support document-picker selection and persist selected URI access.
+- [x] Decode API 28+ images with ImageDecoder and use a sampled BitmapFactory fallback on API 24–27.
+- [x] Show an error when a selected image cannot be decoded.
+- [x] Keep garment-category selection and before/after result review.
+- [x] Make hosted processing an explicit opt-in, off by default, with an upload disclosure before submission.
+- [x] Show which processing path actually produced a result, including local fallback.
+- [ ] Add image orientation, crop, and low-memory coverage across more devices.
 
-**Exit criteria:** Users can tell which processing path is active, and model-backed processing works when the required assets are installed.
+**Evidence:** The emulator picker returned a valid URI for a progressive 1200×1800 JPEG rejected by the former decoder. Both QA photos decoded and were selected. The hosted switch displayed its upload and quality warning when enabled. With it off, the app completed locally in 645 ms and labeled the result local-overlay-preview.
 
-## Phase 2 — Pairing and backend reliability
-- [ ] Test Android-to-notebook pairing, reconnect, timeout, and expired-session behavior.
-- [x] Add clear backend health and connection status. Source includes pairing-server `/health`, self-hosted backend health probes, and explicit connection states/screens.
-- [ ] Handle notebook sleep/restart and transient network failures gracefully.
-- [x] Ensure API authorization is enforced consistently across protected routes. The Express API applies bearer-token middleware to the protected try-on, batch, status and backend routes and fails closed when the server token is not configured. End-to-end route tests remain outstanding.
-- [ ] Add operational diagnostics that do not expose credentials or private image data.
+## Priority 3 — Useful try-on inference and model assets
 
-**Exit criteria:** Pairing and processing failures are recoverable and explainable without weakening access controls.
+- [ ] Connect downloaded pose and segmentation models to a verified on-device inference path; the downloader is not wired to activation, and required assets are not bundled.
+- [ ] Replace or substantially improve the local rectangular garment overlay. It is a preview, not photorealistic garment replacement.
+- [ ] Evaluate open virtual try-on models with licensing, memory, latency, privacy, and device coverage measured before integration.
+- [ ] Preserve existing models and providers when adding another engine; additional inference backends must remain optional.
+- [ ] Accept image quality only after representative before/after images pass documented visual review.
 
-## Phase 3 — User workflow and output quality
-- [ ] Improve image selection, crop/orientation handling, and input validation.
-- [ ] Show processing progress and distinguish upload, queue, inference, and result stages.
-- [ ] Provide before/after comparison and predictable result saving/sharing.
-- [ ] Handle large images and low-memory devices safely.
-- [ ] Add clear privacy and retention information for local and cloud processing.
+**Evidence:** The local output leaves original clothing visible and places a poorly fitted garment region over the person. It does not pass the try-on quality bar. OOTDiffusion’s Space is marked CC-BY-NC-SA-4.0. The popular Kolors Space declares Apache-2.0, but its app disables Gradio API exposure and sends both images to a separate service configured by the Space owner. Neither is a stable, verified endpoint for this app. The QA images were not sent to these additional providers.
 
-**Audit note:** The UI exposes processing-stage progress states and the device profiler selects processing tiers. This does not yet establish the full requested upload/queue/inference/result lifecycle, before/after review, orientation handling or low-memory reliability.
+## Priority 4 — Hosted backend reliability and honest fallback
 
-**Exit criteria:** The end-to-end try-on flow communicates what is happening and produces a reliably accessible result.
+- [x] Keep the existing Hugging Face, Colab, Kaggle, and self-hosted integrations in source.
+- [x] Route to hosted inference only after explicit user opt-in.
+- [x] Record a hosted backend only when hosted generation returns successfully.
+- [x] Label a local result after hosted failure as a local fallback.
+- [ ] Replace or validate the experimental Hugging Face demo endpoint before treating it as a stable service.
+- [ ] Test hosted timeouts, retries, backend sleep/restart, image cleanup, and service retention.
 
-## Phase 4 — Testing and release
-- [ ] Add Android tests for pairing state, model availability, processing fallback, and result handling.
-- [ ] Add backend tests for authentication, pairing, and failure modes.
-- [ ] Verify notebook protocol compatibility against the deployed pairing server.
-- [ ] Test on representative Android API levels and device memory profiles.
-- [ ] Publish setup, deployment, troubleshooting, and release checklists.
+**Evidence:** A live request to the current demo took over five minutes and returned a visibly incorrect image with a mismatched person and distorted garment. The previous code could mislabel a local fallback as Hugging Face. The installed local run now reports local-overlay-preview; focused unit tests cover hosted versus local labels.
 
-## Audit results — 2026-11-17
-- Android test source files were not found in the current repository.
-- The Gradle wrapper JAR is absent.
-- Local Gradle 8.10.2 build attempt failed at Kotlin KAPT plugin classpath resolution; no successful Android build is claimed.
-- Model assets are not present under `app/src/main/assets`.
-- Pairing token generation uses 256-bit secure randomness; client and server validate HTTPS tunnel origins against allowlisted tunnel suffixes.
-- Pairing and API code contains time-limited pairing state, bounded request handling, token checks and fail-closed API authorization.
-- External deployment state, remote notebook synchronization and device-level behavior were not verified.
+## Priority 5 — Model management and backend security
 
-**Audit conclusion:** Two source-level backend items are checked off. Build, model activation, deployment and end-to-end testing remain open.
+- [ ] Connect model download progress, integrity checks, activation, and deletion to a usable settings flow.
+- [ ] Document provider privacy, retention, terms, and model licenses next to the hosted opt-in.
+- [ ] Audit token storage, pairing, transport security, and log redaction before release.
+- [ ] Verify API authorization and pairing against deployed services; source-level checks are not enough.
+
+## Priority 6 — Advanced editing
+
+- [ ] Keep multi-person selection, chat-based edits, and additional garment categories as later optional work.
+- [ ] Add these only when the chosen inference backend supports them and tests can verify behavior.
+
+## Priority 7 — Release acceptance
+
+- [x] Run unit tests and produce a debug APK in the sandbox.
+- [x] Manually verify app launch, media-picker selection, person/garment selection, and local result flow.
+- [x] Verify the hosted switch starts off, shows the upload warning when enabled, and opt-out takes the local route.
+- [ ] Verify hosted inference only against an approved and stable backend.
+- [ ] Pass quality review across people, poses, garment types, and image conditions.
+- [ ] Complete physical-device, API-level, memory, accessibility, and signed-release checks.
+
+**Release status:** Not ready for a quality claim or production release. The debug workflow runs, but neither tested result met virtual try-on quality expectations. Keep the UI description honest until Priority 3 acceptance criteria pass.

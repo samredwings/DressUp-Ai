@@ -2,6 +2,18 @@
 
 DressUp-Ai references the upstream COM3D2.UndressUtil project as a Git submodule at `integrations/COM3D2.UndressUtil`.
 
+For a fresh clone, include the submodule with:
+
+```sh
+git clone --recurse-submodules https://github.com/samredwings/DressUp-Ai.git
+```
+
+If the repository is already cloned without submodules, run this from its root:
+
+```sh
+git submodule update --init --recursive
+```
+
 ## What it does
 
 UndressUtil adds COM3D2's undressing window to supported ADV, Recollection, Scout, and Guest modes. It provides the source project's scene configuration and outfit controls, including half-undress support. See the submodule README for supported game versions and full configuration details.

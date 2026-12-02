@@ -42,6 +42,8 @@ import kotlin.math.min
  *
  * All processing runs on Dispatchers.IO via flowOn().
  */
+private data class TryOnOutput(val bitmap: Bitmap, val backendUsed: String)
+
 class TryOnPipelineV3(
     private val context: Context,
     private val unifiedGpuManager: UnifiedGpuManager,
@@ -155,23 +157,25 @@ class TryOnPipelineV3(
 
             emit(TryOnState.Preprocessing("Preparing images", 0.25f))
 
-            val result = when {
-                preferCloud || mode == DeviceProfiler.ProcessingMode.FREE_CLOUD -> {
+            val output = when {
+                preferCloud -> {
                     executeCloudTier(personImage, garmentImage, category) { state -> emit(state) }
                 }
                 mode == DeviceProfiler.ProcessingMode.ON_DEVICE_AI -> {
                     executeOnDeviceTier(personImage, garmentImage, category) { state -> emit(state) }
+                        ?.let { TryOnOutput(it, TryOnBackendLabels.ON_DEVICE_PREVIEW) }
                 }
                 else -> {
                     executeUltraLightTier(personImage, garmentImage, category) { state -> emit(state) }
+                        ?.let { TryOnOutput(it, TryOnBackendLabels.LOCAL_PREVIEW) }
                 }
             }
 
-            if (result != null) {
+            if (output != null) {
                 emit(TryOnState.SavingResult("Saving result", 0.95f))
-                val uri = saveBitmapToCache(result)
+                val uri = saveBitmapToCache(output.bitmap)
                 val elapsed = System.currentTimeMillis() - startTime
-                emit(TryOnState.Success(result, uri, elapsed, if (preferCloud) "huggingface" else "local"))
+                emit(TryOnState.Success(output.bitmap, uri, elapsed, output.backendUsed))
             }
 
         } catch (e: Exception) {
@@ -224,21 +228,15 @@ class TryOnPipelineV3(
         val height = source.height
         val pixels = IntArray(width * height)
         source.getPixels(pixels, 0, width, 0, 0, width, height)
+        val background = findLightBackgroundPixels(pixels, width, height)
         var left = width
         var top = height
         var right = -1
         var bottom = -1
         for (index in pixels.indices) {
-            val color = pixels[index]
-            val alpha = android.graphics.Color.alpha(color)
-            val red = android.graphics.Color.red(color)
-            val green = android.graphics.Color.green(color)
-            val blue = android.graphics.Color.blue(color)
-            val light = min(red, min(green, blue))
-            val spread = max(red, max(green, blue)) - light
-            if (light >= 238 && spread <= 32) {
-                pixels[index] = android.graphics.Color.TRANSPARENT
-            } else if (alpha > 16) {
+            if (background[index]) {
+                pixels[index] = pixels[index] and 0x00FFFFFF
+            } else if (android.graphics.Color.alpha(pixels[index]) > 16) {
                 val x = index % width
                 val y = index / width
                 left = min(left, x)
@@ -303,7 +301,7 @@ class TryOnPipelineV3(
         garmentImage: Bitmap,
         category: GarmentCategory,
         emit: suspend (TryOnState) -> Unit
-    ): Bitmap? {
+    ): TryOnOutput? {
         val connected = unifiedGpuManager.state.value as? UnifiedGpuManager.UnifiedState.Connected
         val backendName = connected?.backend?.id ?: "huggingface"
         emit(TryOnState.CloudGenerating("Connecting to free AI backend", 0.3f, backendName))
@@ -323,11 +321,15 @@ class TryOnPipelineV3(
             }
 
             emit(TryOnState.EnhancingImage("Post-processing result", 0.85f))
-            imageEnhancer.enhanceTryOnResult(generated, personImage)
+            TryOnOutput(
+                imageEnhancer.enhanceTryOnResult(generated, personImage),
+                TryOnBackendLabels.hosted(backendName)
+            )
         } catch (e: Exception) {
             Log.w(TAG, "Cloud generation failed, falling back to on-device", e)
             emit(TryOnState.Preprocessing("Cloud failed, switching to on-device", 0.25f))
             executeOnDeviceTier(personImage, garmentImage, category, emit)
+                ?.let { TryOnOutput(it, TryOnBackendLabels.LOCAL_FALLBACK) }
         }
     }
 

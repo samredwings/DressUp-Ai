@@ -12,6 +12,7 @@ import com.example.engine.TryOnPipelineV3
 import com.example.engine.TryOnState
 import com.example.engine.autocolab.UnifiedGpuManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +40,7 @@ class TryOnViewModel @Inject constructor(
     // ---------------------------------------------------------------- pipeline state
     private val _tryOnState = MutableStateFlow<TryOnState>(TryOnState.Idle)
     val tryOnState: StateFlow<TryOnState> = _tryOnState.asStateFlow()
+    private var tryOnJob: Job? = null
 
     // ---------------------------------------------------------------- UI state
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -75,17 +77,22 @@ class TryOnViewModel @Inject constructor(
 
     // ---------------------------------------------------------------- user actions
 
-    fun startTryOn(personImage: Bitmap, garmentImage: Bitmap, preferCloud: Boolean = false) {
-        viewModelScope.launch {
+    fun startTryOn(
+        personImage: Bitmap,
+        garmentImage: Bitmap,
+        garmentCategory: GarmentCategory = GarmentCategory.DRESS,
+        preferCloud: Boolean = false
+    ) {
+        tryOnJob?.cancel()
+        tryOnJob = viewModelScope.launch {
             _tryOnState.value = TryOnState.Preprocessing("Starting...", 0f)
 
-            val category = when (_uiState.value.selectedCategory) {
-                "Dresses" -> GarmentCategory.DRESS
-                "Bottoms" -> GarmentCategory.LOWER
-                "Outerwear" -> GarmentCategory.OUTERWEAR
-                else -> GarmentCategory.UPPER
-            }
-            pipeline.executeTryOn(personImage, garmentImage, category = category, preferCloud = preferCloud)
+            pipeline.executeTryOn(
+                personImage,
+                garmentImage,
+                category = garmentCategory,
+                preferCloud = preferCloud
+            )
                 .collect { state ->
                     _tryOnState.value = state
 
@@ -106,6 +113,8 @@ class TryOnViewModel @Inject constructor(
     }
 
     fun resetTryOn() {
+        tryOnJob?.cancel()
+        tryOnJob = null
         _tryOnState.value = TryOnState.Idle
     }
 
@@ -158,4 +167,3 @@ data class HomeUiState(
     val isGpuConnected: Boolean = false,
     val gpuBackendName: String = ""
 )
-
