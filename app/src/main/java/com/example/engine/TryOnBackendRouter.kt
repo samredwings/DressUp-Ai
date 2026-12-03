@@ -13,6 +13,27 @@ internal object TryOnBackendRouter {
         HUGGING_FACE
     }
 
+    data class BackendCandidate(
+        val id: String,
+        val isAvailable: Boolean,
+        val isActive: Boolean
+    )
+
+    /** Select an active backend first, then HF, otherwise launch Colab as fallback. */
+    fun selectBackendToConnect(candidates: List<BackendCandidate>): String {
+        val supported = candidates.filter { isImplemented(it.id) }
+        val active = supported.filter { it.isActive }
+        listOf("selfhosted", "kaggle", "colab").firstOrNull { id ->
+            active.any { it.id.equals(id, ignoreCase = true) }
+        }?.let { return it }
+
+        if (supported.any { it.id.equals("huggingface", ignoreCase = true) && it.isAvailable }) {
+            return "huggingface"
+        }
+        if (supported.any { it.id.equals("colab", ignoreCase = true) }) return "colab"
+        return supported.firstOrNull { it.isAvailable }?.id ?: "colab"
+    }
+
     fun isImplemented(backendId: String): Boolean =
         runCatching { resolve(backendId) }.isSuccess
 

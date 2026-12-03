@@ -44,4 +44,37 @@ class TryOnBackendRouterTest {
     fun unknownBackendDoesNotSilentlyRouteToHuggingFace() {
         TryOnBackendRouter.resolve("not-a-backend")
     }
+
+    @Test
+    fun unavailableHuggingFaceFallsBackToLaunchableColab() {
+        val selected = TryOnBackendRouter.selectBackendToConnect(
+            listOf(
+                TryOnBackendRouter.BackendCandidate("colab", isAvailable = true, isActive = false),
+                TryOnBackendRouter.BackendCandidate("huggingface", isAvailable = false, isActive = false)
+            )
+        )
+        assertEquals("colab", selected)
+    }
+
+    @Test
+    fun activeKaggleIsPreferredOverAvailableHuggingFace() {
+        val selected = TryOnBackendRouter.selectBackendToConnect(
+            listOf(
+                TryOnBackendRouter.BackendCandidate("kaggle", isAvailable = true, isActive = true),
+                TryOnBackendRouter.BackendCandidate("huggingface", isAvailable = true, isActive = false)
+            )
+        )
+        assertEquals("kaggle", selected)
+    }
+
+    @Test
+    fun unavailableBackendsStillChooseColabAsLaunchFallback() {
+        val selected = TryOnBackendRouter.selectBackendToConnect(
+            listOf(
+                TryOnBackendRouter.BackendCandidate("colab", isAvailable = false, isActive = false),
+                TryOnBackendRouter.BackendCandidate("huggingface", isAvailable = false, isActive = false)
+            )
+        )
+        assertEquals("colab", selected)
+    }
 }
