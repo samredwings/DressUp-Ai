@@ -11,7 +11,15 @@ import java.util.regex.Pattern
  * Detects device capabilities to automatically select the best processing mode.
  * Works on all Android versions from API 26+.
  */
-class DeviceProfiler(private val context: Context) {
+class DeviceProfiler(
+    private val context: Context,
+    private val modelManager: ModelManager
+) {
+
+    companion object {
+        internal fun canUseOnDeviceAi(hardwareCapable: Boolean, modelsAvailable: Boolean): Boolean =
+            hardwareCapable && modelsAvailable
+    }
 
     enum class ProcessingMode {
         ULTRA_LIGHT,
@@ -29,7 +37,9 @@ class DeviceProfiler(private val context: Context) {
         val supportsNNAPI: Boolean,
         val storageFreeMB: Long,
         val supportsMode1: Boolean = true,  // Ultra-light: always works
-        val supportsMode2: Boolean,            // On-device AI
+        val hardwareSupportsMode2: Boolean,
+        val modelsAvailable: Boolean,
+        val supportsMode2: Boolean,            // On-device AI: hardware + required files
         val supportsMode3: Boolean = true,   // Free cloud: always works (needs internet)
         val recommendedMode: ProcessingMode
     )
@@ -46,16 +56,19 @@ class DeviceProfiler(private val context: Context) {
         val storageFree = getFreeStorageMB()
 
         // Determine mode support based on specs
-        val supportsMode2 = when {
+        val hardwareSupportsMode2 = when {
             totalRam >= 6144 -> true   // 6GB+ RAM: full models
             totalRam >= 4096 && cpuCores >= 6 -> true  // 4GB + 6 cores: lite models
             totalRam >= 3072 && cpuCores >= 8 -> true  // 3GB + 8 cores: minimal models
             else -> false
         }
+        val modelsAvailable = modelManager.checkRequiredModels().isEmpty()
+        val supportsMode2 = canUseOnDeviceAi(hardwareSupportsMode2, modelsAvailable)
 
-        val recommendedMode = when {
-            totalRam >= 4096 && supportsMode2 -> ProcessingMode.ON_DEVICE_AI
-            else -> ProcessingMode.ULTRA_LIGHT
+        val recommendedMode = if (supportsMode2) {
+            ProcessingMode.ON_DEVICE_AI
+        } else {
+            ProcessingMode.ULTRA_LIGHT
         }
 
         return DeviceCapability(
@@ -67,6 +80,8 @@ class DeviceProfiler(private val context: Context) {
             supportsVulkan = checkVulkanSupport(),
             supportsNNAPI = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P,
             storageFreeMB = storageFree,
+            hardwareSupportsMode2 = hardwareSupportsMode2,
+            modelsAvailable = modelsAvailable,
             supportsMode2 = supportsMode2,
             recommendedMode = recommendedMode
         )
@@ -114,9 +129,9 @@ class DeviceProfiler(private val context: Context) {
                 reader.close()
                 val matcher = Pattern.compile("(\\d+)").matcher(line)
                 if (matcher.find()) {
-                    matcher.group(1).toLong() / 1024  // Convert KB to MB
+                    matcher.group(1)?.toLongOrNull()?.div(1024) ?: 2048L
                 } else {
-                    2048  // Default assumption: 2GB
+                    2048L  // Default assumption: 2GB
                 }
             } catch (_: Exception) {
                 2048

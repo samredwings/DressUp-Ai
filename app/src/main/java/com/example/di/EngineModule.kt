@@ -23,8 +23,11 @@ object EngineModule {
 
     @Provides
     @Singleton
-    fun provideDeviceProfiler(@ApplicationContext context: Context): DeviceProfiler {
-        return DeviceProfiler(context)
+    fun provideDeviceProfiler(
+        @ApplicationContext context: Context,
+        modelManager: ModelManager
+    ): DeviceProfiler {
+        return DeviceProfiler(context, modelManager)
     }
 
     @Provides
@@ -59,8 +62,17 @@ object EngineModule {
         @ApplicationContext context: Context,
         unifiedGpuManager: UnifiedGpuManager,
         freeCloudClient: FreeCloudClient,
-        imageEnhancer: ImageEnhancer
+        imageEnhancer: ImageEnhancer,
+        modelManager: ModelManager,
+        deviceProfiler: DeviceProfiler
     ): TryOnPipelineV3 {
-        return TryOnPipelineV3(context, unifiedGpuManager, freeCloudClient, imageEnhancer)
+        return TryOnPipelineV3(
+            context,
+            unifiedGpuManager,
+            freeCloudClient,
+            imageEnhancer,
+            modelManager,
+            deviceProfiler
+        )
     }
 }

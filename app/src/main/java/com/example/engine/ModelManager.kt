@@ -11,6 +11,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FileInputStream
+import java.nio.channels.FileChannel
+import java.nio.MappedByteBuffer
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -98,6 +101,18 @@ class ModelManager(private val context: Context) {
     fun getModelPath(fileName: String): String? {
         val file = File(modelsDir, fileName)
         return if (file.isFile && file.length() > 0L) file.absolutePath else null
+    }
+
+    /**
+     * Maps a downloaded model into a read-only direct buffer accepted by
+     * MediaPipe BaseOptions.setModelAssetBuffer().
+     */
+    fun getMappedModelBuffer(fileName: String): MappedByteBuffer? {
+        val file = File(modelsDir, fileName)
+        if (!file.isFile || file.length() <= 0L) return null
+        return FileInputStream(file).channel.use { channel ->
+            channel.map(FileChannel.MapMode.READ_ONLY, 0L, channel.size())
+        }
     }
 
     /**

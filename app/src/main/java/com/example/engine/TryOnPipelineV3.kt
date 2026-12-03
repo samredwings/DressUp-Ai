@@ -23,6 +23,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import java.io.File
 import java.io.FileOutputStream
@@ -48,7 +49,9 @@ class TryOnPipelineV3(
     private val context: Context,
     private val unifiedGpuManager: UnifiedGpuManager,
     private val freeCloudClient: FreeCloudClient,
-    private val imageEnhancer: ImageEnhancer
+    private val imageEnhancer: ImageEnhancer,
+    private val modelManager: ModelManager,
+    private val deviceProfiler: DeviceProfiler
 ) {
 
     companion object {
@@ -63,7 +66,6 @@ class TryOnPipelineV3(
         private const val CATEGORY_OTHERS = 5
     }
 
-    private val deviceProfiler = DeviceProfiler(context)
     private val hfManager = HuggingFaceManager(context)
 
     private var poseLandmarker: PoseLandmarker? = null
@@ -74,46 +76,114 @@ class TryOnPipelineV3(
     }
 
     private fun initializeMediaPipe() {
-        // Pose Landmarker (lite) - for body landmark detection
-        try {
-            val baseOptions = BaseOptions.builder()
-                .setModelAssetPath("pose_landmarker_lite.task")
-                .build()
-            val poseOptions = PoseLandmarker.PoseLandmarkerOptions.builder()
-                .setBaseOptions(baseOptions)
-                .setRunningMode(RunningMode.IMAGE)
-                .setNumPoses(1)
-                .setMinPoseDetectionConfidence(0.5f)
-                .setMinPosePresenceConfidence(0.5f)
-                .setMinTrackingConfidence(0.5f)
-                .build()
-            poseLandmarker = PoseLandmarker.createFromOptions(context, poseOptions)
-            Log.d(TAG, "PoseLandmarker (lite) initialized")
-        } catch (e: LinkageError) {
-            Log.w(TAG, "Pose model unavailable on this ABI: ${e.message}")
-        } catch (e: Exception) {
-            Log.w(TAG, "Pose model unavailable: ${e.message}")
+        // Pose Landmarker (lite) - loaded from the downloaded model cache or assets.
+        if (poseLandmarker == null) {
+            try {
+                val baseOptions = createModelBaseOptions(
+                    ModelManager.POSE_MODEL_FILE_NAME,
+                    ModelManager.POSE_MODEL_FILE_NAME
+                )
+                if (baseOptions != null) {
+                    val poseOptions = PoseLandmarker.PoseLandmarkerOptions.builder()
+                        .setBaseOptions(baseOptions)
+                        .setRunningMode(RunningMode.IMAGE)
+                        .setNumPoses(1)
+                        .setMinPoseDetectionConfidence(0.5f)
+                        .setMinPosePresenceConfidence(0.5f)
+                        .setMinTrackingConfidence(0.5f)
+                        .build()
+                    poseLandmarker = PoseLandmarker.createFromOptions(context, poseOptions)
+                    Log.d(TAG, "PoseLandmarker (lite) initialized")
+                } else {
+                    Log.i(TAG, "Pose model is not downloaded or bundled yet")
+                }
+            } catch (e: LinkageError) {
+                Log.w(TAG, "Pose model unavailable on this ABI: ${e.message}")
+            } catch (e: Exception) {
+                Log.w(TAG, "Pose model unavailable: ${e.message}")
+            }
         }
 
-        // SelfieMulticlass segmenter - for clothes region isolation
-        try {
-            val segBaseOptions = BaseOptions.builder()
-                .setModelAssetPath("selfie_multiclass_256.tflite")
-                .build()
-            val segOptions = ImageSegmenter.ImageSegmenterOptions.builder()
-                .setBaseOptions(segBaseOptions)
-                .setRunningMode(RunningMode.IMAGE)
-                .setOutputCategoryMask(true)
-                .build()
-            imageSegmenter = ImageSegmenter.createFromOptions(context, segOptions)
-            Log.d(TAG, "SelfieMulticlass segmenter initialized")
-        } catch (e: LinkageError) {
-            Log.w(TAG, "SelfieMulticlass unavailable on this ABI: ${e.message}")
-            imageSegmenter = null
-        } catch (e: Exception) {
-            Log.w(TAG, "SelfieMulticlass segmenter unavailable: ${e.message}")
-            imageSegmenter = null
+        // SelfieMulticlass segmenter: category 4 represents clothing pixels.
+        if (imageSegmenter == null) {
+            try {
+                val baseOptions = createModelBaseOptions(
+                    ModelManager.SEGMENTATION_MODEL_FILE_NAME,
+                    ModelManager.SEGMENTATION_MODEL_FILE_NAME
+                )
+                if (baseOptions != null) {
+                    val segOptions = ImageSegmenter.ImageSegmenterOptions.builder()
+                        .setBaseOptions(baseOptions)
+                        .setRunningMode(RunningMode.IMAGE)
+                        .setOutputCategoryMask(true)
+                        .build()
+                    imageSegmenter = ImageSegmenter.createFromOptions(context, segOptions)
+                    Log.d(TAG, "SelfieMulticlass segmenter initialized")
+                } else {
+                    Log.i(TAG, "SelfieMulticlass model is not downloaded or bundled yet")
+                }
+            } catch (e: LinkageError) {
+                Log.w(TAG, "SelfieMulticlass unavailable on this ABI: ${e.message}")
+                imageSegmenter = null
+            } catch (e: Exception) {
+                Log.w(TAG, "SelfieMulticlass unavailable: ${e.message}")
+                imageSegmenter = null
+            }
         }
+    }
+
+    private fun createModelBaseOptions(downloadedFileName: String, assetFileName: String): BaseOptions? {
+        val mappedBuffer = modelManager.getMappedModelBuffer(downloadedFileName)
+        if (mappedBuffer != null) {
+            return BaseOptions.builder().setModelAssetBuffer(mappedBuffer).build()
+        }
+
+        val assetExists = try {
+            context.assets.open(assetFileName).use { true }
+        } catch (_: Exception) {
+            false
+        }
+        return if (assetExists) {
+            BaseOptions.builder().setModelAssetPath(assetFileName).build()
+        } else {
+            null
+        }
+    }
+
+    private suspend fun ensureRequiredModels(emit: suspend (TryOnState) -> Unit): Boolean {
+        val missingModels = modelManager.checkRequiredModels()
+        if (missingModels.isEmpty()) return true
+
+        val availableStorageMb = deviceProfiler.getDeviceCapability().storageFreeMB
+        if (availableStorageMb < 64L) {
+            emit(TryOnState.Preprocessing("Not enough free storage for on-device AI models; using lightweight processing", 0.20f))
+            return false
+        }
+
+        missingModels.forEachIndexed { index, modelName ->
+            var downloaded = false
+            var downloadError: String? = null
+            modelManager.downloadModel(modelName).collect { progress ->
+                when (progress) {
+                    is ModelManager.DownloadProgress.Starting -> {
+                        emit(TryOnState.Preprocessing("Downloading on-device AI model ${index + 1}/${missingModels.size}", 0.18f))
+                    }
+                    is ModelManager.DownloadProgress.Progress -> {
+                        val baseProgress = 0.18f + (index * 0.035f)
+                        val progressFraction = progress.percent / 1000f
+                        emit(TryOnState.Preprocessing("Downloading on-device AI model ${index + 1}/${missingModels.size}: ${progress.percent}%", (baseProgress + progressFraction).coerceAtMost(0.25f)))
+                    }
+                    is ModelManager.DownloadProgress.Success -> downloaded = true
+                    is ModelManager.DownloadProgress.Error -> downloadError = progress.message
+                }
+            }
+            if (!downloaded) {
+                Log.w(TAG, "On-device model download failed for $modelName: ${downloadError ?: "no success signal"}")
+                emit(TryOnState.Preprocessing("On-device model download failed; using lightweight processing", 0.25f))
+                return false
+            }
+        }
+        return modelManager.checkRequiredModels().isEmpty()
     }
 
     /**
@@ -151,9 +221,22 @@ class TryOnPipelineV3(
             }
 
             emit(TryOnState.Preprocessing("Analyzing device capability", 0.15f))
-            val mode = deviceProfiler.recommendProcessingMode()
-            val capability = deviceProfiler.getDeviceCapability()
-            Log.d(TAG, "Device: $capability, Mode: $mode")
+            var capability = deviceProfiler.getDeviceCapability()
+            if (!preferCloud && capability.hardwareSupportsMode2 && !capability.modelsAvailable) {
+                if (ensureRequiredModels { state -> emit(state) }) {
+                    initializeMediaPipe()
+                }
+                capability = deviceProfiler.getDeviceCapability()
+            }
+            val mediaPipeReady = poseLandmarker != null && imageSegmenter != null
+            val mode = if (
+                capability.recommendedMode == DeviceProfiler.ProcessingMode.ON_DEVICE_AI && mediaPipeReady
+            ) {
+                DeviceProfiler.ProcessingMode.ON_DEVICE_AI
+            } else {
+                DeviceProfiler.ProcessingMode.ULTRA_LIGHT
+            }
+            Log.d(TAG, "Device: $capability, MediaPipe ready: $mediaPipeReady, Mode: $mode")
 
             emit(TryOnState.Preprocessing("Preparing images", 0.25f))
 
