@@ -1,72 +1,108 @@
-# Dress-Up AI Roadmap
+# DressUp-AI Roadmap and Remediation Status
 
-**Audit date:** 2026-12-02
-**Product:** Android virtual try-on with the existing local preview and optional hosted inference.
+**Status date:** 2026-12-04
+**Repository:** `samredwings/DressUp-Ai`
+**Default branch:** `main`
 
-This roadmap replaces the stale 2026-11-17 audit. Checkboxes distinguish verified behavior from source that exists but is not yet connected or proven.
+This document records the current implementation status after verification against the repository source. A checked item means the code change or automated test exists; it does not imply that a real external GPU service or every physical Android device has been validated.
 
-## Priority 1 — Reproducible build and app startup
+## Verified baseline
 
-- [x] Keep the checked-in Gradle wrapper and current Android/Kotlin toolchain; the prior missing-wrapper claim is stale.
-- [x] Run Android unit tests and assemble a debug APK in ParallelSandbox.
-- [x] Install and launch the debug APK on the x86_64 emulator.
-- [ ] Verify a signed release build and installation on physical devices.
-- [ ] Verify the deployed pairing server, notebooks, and production API configuration.
+- Android Gradle unit tests pass using the checked-in wrapper (Gradle 9.6.1).
+- The Python Colab backend suite has 16 passing tests, including notebook syntax, preprocessing, authentication, and API contract tests.
+- The MediaPipe segmentation download uses the clothes-capable multiclass model, a bounded 24 MiB download, and SHA-256 verification.
+- Downloaded MediaPipe models are loaded from app storage; the device profiler requires both appropriate hardware and the required model files before recommending the on-device AI mode.
+- Hosted backends are explicitly routed. Unsupported Lightning AI, Modal, and RunPod entries are marked coming soon and cannot be selected.
+- Lingerie and swimwear categories are present in the app. The current Leffa DressCode model has no separate labels for them, so those categories map to its supported `upper_body` input.
+- The Colab notebook and server API are in this repository. The notebook uses a pinned Leffa DressCode model and requires a CUDA GPU, approximately 8.2 GB of model assets, a compatible Detectron2 build, and an ngrok token.
+- No final debug APK has been produced during this remediation sequence. The planned final APK build and emulator run remain pending.
 
-**Evidence:** The Android sandbox built and installed the debug app. This does not certify a signed release or physical-device compatibility.
+## Priority 1 — Build and app startup
 
-## Priority 2 — Person and garment selection, privacy, and result review
+- [x] Keep the checked-in Gradle wrapper and the toolchain that currently passes unit tests.
+- [x] Correct the README build instructions to match the actual wrapper, SDK, and JDK configuration.
+- [x] Compile the Android app and run `testDebugUnitTest` after the code changes.
+- [ ] Produce the final debug APK after the remaining source changes are complete.
+- [ ] Install and launch that final APK in the sandbox emulator; investigate startup and runtime errors.
+- [ ] Verify a signed release build and installation on physical Android devices.
 
-- [x] Support document-picker selection and persist selected URI access.
-- [x] Decode API 28+ images with ImageDecoder and use a sampled BitmapFactory fallback on API 24–27.
-- [x] Show an error when a selected image cannot be decoded.
-- [x] Keep garment-category selection and before/after result review.
-- [x] Make hosted processing an explicit opt-in, off by default, with an upload disclosure before submission.
-- [x] Show which processing path actually produced a result, including local fallback.
-- [ ] Add image orientation, crop, and low-memory coverage across more devices.
+## Priority 2 — Image selection, privacy, and result review
 
-**Evidence:** The emulator picker returned a valid URI for a progressive 1200×1800 JPEG rejected by the former decoder. Both QA photos decoded and were selected. The hosted switch displayed its upload and quality warning when enabled. With it off, the app completed locally in 645 ms and labeled the result local-overlay-preview.
+- [x] Keep document-picker image selection and persisted URI access.
+- [x] Keep explicit hosted-processing opt-in and the upload disclosure before submission.
+- [x] Distinguish hosted results from local previews and local fallbacks.
+- [x] Preserve generated garment pixels in `ImageEnhancer`; the former `DST_IN`/original-image overlay defect is not present in the current implementation.
+- [ ] Extend orientation, crop, low-memory, and image-format tests across more Android API levels and devices.
+- [ ] Re-run visual before/after review with representative person and garment images after the final APK is installed.
 
-## Priority 3 — Useful try-on inference and model assets
+## Priority 3 — Try-on inference and model assets
 
-- [ ] Connect downloaded pose and segmentation models to a verified on-device inference path; the downloader is not wired to activation, and required assets are not bundled.
-- [ ] Replace or substantially improve the local rectangular garment overlay. It is a preview, not photorealistic garment replacement.
-- [ ] Evaluate open virtual try-on models with licensing, memory, latency, privacy, and device coverage measured before integration.
-- [ ] Preserve existing models and providers when adding another engine; additional inference backends must remain optional.
-- [ ] Accept image quality only after representative before/after images pass documented visual review.
+- [x] Download the correct MediaPipe multiclass clothes-segmentation model with integrity checking.
+- [x] Load downloaded pose and segmentation models from app storage into MediaPipe.
+- [x] Gate on-device AI selection on hardware capability and model availability; expose download progress and fall back to lightweight processing on failure.
+- [x] Add explicit lingerie and swimwear categories and local region handling.
+- [x] Add an optional Colab Leffa DressCode garment-conditioned backend. It passes both the person and garment images with a supported category; it does not use text-only inpainting or a synthetic overlay as a fallback.
+- [ ] Run the notebook on a real Colab CUDA GPU and verify model initialization, tunnel registration, and a full end-to-end try-on request. This has not been tested in the Android sandbox.
+- [ ] Improve the lightweight local rectangular garment preview; it is not a photorealistic virtual try-on engine.
+- [ ] Accept try-on quality only after documented visual review across people, poses, garments, and image conditions.
 
-**Evidence:** The local output leaves original clothing visible and places a poorly fitted garment region over the person. It does not pass the try-on quality bar. OOTDiffusion’s Space is marked CC-BY-NC-SA-4.0. The popular Kolors Space declares Apache-2.0, but its app disables Gradio API exposure and sends both images to a separate service configured by the Space owner. Neither is a stable, verified endpoint for this app. The QA images were not sent to these additional providers.
+## Priority 4 — Hosted backend reliability
 
-## Priority 4 — Hosted backend reliability and honest fallback
+- [x] Route self-hosted, Colab, Kaggle, and Hugging Face requests to their explicit clients.
+- [x] Remove silent fall-through to Hugging Face for unknown or unsupported backend IDs.
+- [x] Set the detected self-hosted endpoint on the client when the connection succeeds.
+- [x] Mark Lightning AI, Modal, and RunPod as coming soon until their connection and inference implementations exist.
+- [x] Replace the dead Colab notebook URL with the notebook stored in this repository.
+- [x] Require the Colab pairing token for inference requests; validate JSON images and categories and fail closed when inference fails.
+- [ ] Validate the current public Hugging Face Space as a stable provider. It remains a single experimental SM4LL-VTON Gradio endpoint; other Spaces found during research use different APIs or licensing terms and are not drop-in fallbacks.
+- [ ] Test hosted timeouts, retries, sleeping/restarting services, image cleanup, retention, and real provider availability.
+- [ ] Verify the deployed pairing server and Colab tunnel end to end.
 
-- [x] Keep the existing Hugging Face, Colab, Kaggle, and self-hosted integrations in source.
-- [x] Route to hosted inference only after explicit user opt-in.
-- [x] Record a hosted backend only when hosted generation returns successfully.
-- [x] Label a local result after hosted failure as a local fallback.
-- [ ] Replace or validate the experimental Hugging Face demo endpoint before treating it as a stable service.
-- [ ] Test hosted timeouts, retries, backend sleep/restart, image cleanup, and service retention.
+## Priority 5 — Security and model management
 
-**Evidence:** A live request to the current demo took over five minutes and returned a visibly incorrect image with a mismatched person and distorted garment. The previous code could mislabel a local fallback as Hugging Face. The installed local run now reports local-overlay-preview; focused unit tests cover hosted versus local labels.
+- [x] Keep `local.properties` out of the current tracked tree and in `.gitignore`.
+- [x] Validate the Colab API's 256-bit pairing token and Bearer authorization in automated tests.
+- [x] Validate and size-limit image payloads; rate-limit the Colab endpoint.
+- [x] Verify the Leffa source and model revisions are pinned in the notebook.
+- [ ] **Revoke the Hugging Face token that was exposed in the historical `local.properties` file.** This must be done by the account owner in Hugging Face token settings; deleting a Git file does not invalidate a token.
+- [ ] Purge `local.properties` from GitHub's public commit history. A cleaned history was generated and verified locally, but the connected GitHub operation could not upload the rewritten commit graph without a normal authenticated Git force-push. `main` has not been rewritten. See the command below.
+- [ ] Connect model deletion and storage cleanup to a usable settings flow.
+- [ ] Verify deployed-service authorization, provider retention, and log redaction before release.
 
-## Priority 5 — Model management and backend security
+### Required history cleanup (run from an authenticated local Git environment)
 
-- [ ] Connect model download progress, integrity checks, activation, and deletion to a usable settings flow.
-- [ ] Document provider privacy, retention, terms, and model licenses next to the hosted opt-in.
-- [ ] Audit token storage, pairing, transport security, and log redaction before release.
-- [ ] Verify API authorization and pairing against deployed services; source-level checks are not enough.
+```bash
+git clone https://github.com/samredwings/DressUp-Ai.git
+cd DressUp-Ai
+python -m pip install git-filter-repo
+git filter-repo --sensitive-data-removal --path local.properties --invert-paths
+git remote add origin https://github.com/samredwings/DressUp-Ai.git
+git push --force --mirror origin
+```
 
-## Priority 6 — Advanced editing
+After the rewrite, collaborators should discard old clones and clone again. Verify with:
 
-- [ ] Keep multi-person selection, chat-based edits, and additional garment categories as later optional work.
-- [ ] Add these only when the chosen inference backend supports them and tests can verify behavior.
+```bash
+git log --all -- local.properties
+git rev-list --objects --all | grep 'local.properties'
+```
+
+Both commands should return no matches. GitHub may also retain cached views or pull-request references; follow GitHub's sensitive-data-removal guidance if the old commit remains directly accessible. The exposed token must still be revoked independently.
+
+## Priority 6 — Category and advanced editing
+
+- [x] Include lingerie and swimwear in the category enum and selection UI.
+- [x] Map categories to labels supported by the selected hosted model instead of sending unsupported strings.
+- [ ] Add model-specific lingerie/swimwear conditioning only when a selected model supports it and results can be verified.
+- [ ] Keep multi-person selection and chat-based editing as later optional work.
 
 ## Priority 7 — Release acceptance
 
-- [x] Run unit tests and produce a debug APK in the sandbox.
-- [x] Manually verify app launch, media-picker selection, person/garment selection, and local result flow.
-- [x] Verify the hosted switch starts off, shows the upload warning when enabled, and opt-out takes the local route.
-- [ ] Verify hosted inference only against an approved and stable backend.
-- [ ] Pass quality review across people, poses, garment types, and image conditions.
-- [ ] Complete physical-device, API-level, memory, accessibility, and signed-release checks.
+- [x] Run Android unit tests after the remediation changes.
+- [x] Run the 16-test Python Colab/API/notebook suite.
+- [ ] Build the final debug APK once the remaining code changes are complete.
+- [ ] Install and run the APK in the sandbox emulator; inspect Logcat and fix any crashes or incorrect states.
+- [ ] Verify a complete hosted Leffa try-on on a real Colab GPU.
+- [ ] Pass the visual quality review and complete physical-device, API-level, memory, accessibility, and signed-release checks.
 
-**Release status:** Not ready for a quality claim or production release. The debug workflow runs, but neither tested result met virtual try-on quality expectations. Keep the UI description honest until Priority 3 acceptance criteria pass.
+**Release status: not production-ready.** Automated source tests pass, but final APK runtime validation, real Colab GPU inference, Hugging Face endpoint reliability, visual quality acceptance, and credential-history cleanup remain open.
