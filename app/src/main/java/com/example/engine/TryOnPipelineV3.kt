@@ -397,10 +397,15 @@ class TryOnPipelineV3(
 
         return try {
             emit(TryOnState.CloudGenerating("Generating photorealistic try-on", 0.5f, backendName))
-            val generated = when (backendName) {
-                "colab" -> freeCloudClient.generateWithColab(personImage, garmentImage, categoryStr)
-                "kaggle" -> freeCloudClient.generateWithKaggle(personImage, garmentImage, categoryStr)
-                else -> hfManager.generateTryOn(personImage, garmentImage, categoryStr)
+            val generated = when (TryOnBackendRouter.resolve(backendName)) {
+                TryOnBackendRouter.Route.SELF_HOSTED ->
+                    freeCloudClient.generateWithNgrok(personImage, garmentImage, categoryStr)
+                TryOnBackendRouter.Route.COLAB ->
+                    freeCloudClient.generateWithColab(personImage, garmentImage, categoryStr)
+                TryOnBackendRouter.Route.KAGGLE ->
+                    freeCloudClient.generateWithKaggle(personImage, garmentImage, categoryStr)
+                TryOnBackendRouter.Route.HUGGING_FACE ->
+                    hfManager.generateTryOn(personImage, garmentImage, categoryStr)
             }
 
             emit(TryOnState.EnhancingImage("Post-processing result", 0.85f))
