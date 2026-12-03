@@ -4,29 +4,33 @@ Android virtual try-on project with optional cloud notebook backends.
 
 ## Build prerequisites
 
-- Android Studio with Android Gradle Plugin 8.11.1 support
+- Android Studio with support for Android Gradle Plugin 9.3.1
 - JDK 17 or newer (project bytecode target: Java 17)
-- Android SDK Platform 36 and Build Tools installed
-- Gradle 8.13 (the wrapper properties are configured for 8.13)
+- Android SDK Platform 37 and the matching Build Tools
+- Gradle 9.6.1 (configured in `gradle/wrapper/gradle-wrapper.properties`)
+- Kotlin Gradle plugin 2.3.21
 
-Open the project root in Android Studio, allow Gradle sync, then use **Build > Make Project** or **Build > Build APK(s)**.
+The app is configured with `minSdk 26`, `targetSdk 36`, and `compileSdk 37`. The Gradle wrapper JAR is included, so the project can be built from the repository root with `./gradlew testDebugUnitTest` or `./gradlew assembleDebug` after the Android SDK is installed.
 
-> Packaging note: this source archive does not contain `gradle/wrapper/gradle-wrapper.jar`. Therefore `./gradlew assembleDebug` cannot run until the standard Gradle 8.13 wrapper JAR is restored (or the project is opened with Android Studio / a locally installed Gradle 8.13). The wrapper script and properties alone are not a complete Gradle wrapper.
+Open the project root in Android Studio and allow Gradle sync, or use the checked-in Gradle wrapper from a terminal.
 
 ## Project structure
 
 - `app/` — Android application
 - `server/pairing_server.js` — Deno pairing service
-- `server/colab_auto_backend.py` — Colab notebook source (contains IPython `!pip` cells)
+- `server/DressUp_TryOn_Backend.ipynb` — repository-hosted Google Colab GPU notebook
+- `server/colab_runtime.py` — Leffa DressCode garment-conditioned inference adapter
+- `server/colab_auto_backend.py` — authenticated Flask API used by the Colab notebook
 - `server/index.js` — separate authenticated Express API reference backend
 - `gradle/` — version catalog and wrapper properties
 - `integrations/COM3D2.UndressUtil/` — upstream COM3D2 game plugin submodule; see [COM3D2_UNDRESSUTIL_INTEGRATION.md](COM3D2_UNDRESSUTIL_INTEGRATION.md)
 
 ## Important release notes
 
-- Deploy the hardened pairing server and update the externally hosted Colab and Kaggle notebooks to the same protocol. Those remote notebook files are not included in this archive.
+- The Colab notebook is included at `server/DressUp_TryOn_Backend.ipynb`. It requires a CUDA runtime, a first-run Detectron2 build, roughly 8.2 GB of Leffa weights/assets, and an ngrok authtoken. The Kaggle notebook remains a separate integration and must be kept in sync independently.
 - Configure the Express API environment variables described in `server/SECURITY_DEPLOYMENT.md` before exposing it. Protected endpoints fail closed without `API_ACCESS_TOKEN`.
-- The MediaPipe model files are not bundled in `app/src/main/assets`; the app currently falls back to its lightweight processing path when those models are unavailable. Download/model activation UX remains an upgrade item.
+- MediaPipe models are downloaded on demand into app storage. On-device AI is only selected when compatible hardware and both required models are available; failed downloads or initialization fall back to lightweight processing.
+- Colab Leffa DressCode supports upper-body, lower-body and dress conditioning. Lingerie and swimwear currently use the upper-body category mapping.
 
 ## COM3D2.UndressUtil
 

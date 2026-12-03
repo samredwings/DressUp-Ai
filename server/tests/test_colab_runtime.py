@@ -1,0 +1,145 @@
+import base64
+import io
+import unittest
+
+from PIL import Image
+
+from colab_runtime import (
+    ALLOWED_CATEGORIES,
+    ColabTryOnRuntime,
+    decode_image_data_uri,
+    LeffaDressCodePredictor,
+    patch_leffa_checkpoint_loading,
+)
+
+
+def image_data_uri(color=(20, 60, 90)):
+    image = Image.new("RGB", (96, 128), color)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+class ColabRuntimeTests(unittest.TestCase):
+    def test_all_api_categories_are_supported(self):
+        self.assertEqual(ALLOWED_CATEGORIES, {"upper_body", "lower_body", "dresses"})
+
+    def test_person_and_selected_garment_reach_model_with_category(self):
+        calls = []
+
+        def fake_predictor(person, garment, category):
+            calls.append((person.getpixel((0, 0)), garment.getpixel((0, 0)), category))
+            return Image.new("RGB", (96, 128), (180, 20, 40))
+
+        runtime = ColabTryOnRuntime(fake_predictor)
+        response = runtime.process(image_data_uri((10, 20, 30)), image_data_uri((70, 80, 90)), "lower_body")
+        self.assertEqual(calls, [((10, 20, 30), (70, 80, 90), "lower_body")])
+        self.assertEqual(response["status"], "success")
+        generated = decode_image_data_uri(response["image"])
+        actual = generated.getpixel((0, 0))
+        self.assertTrue(all(abs(a - b) <= 3 for a, b in zip(actual, (180, 20, 40))))
+
+    def test_invalid_category_fails_before_model_call(self):
+        called = []
+        runtime = ColabTryOnRuntime(lambda *_: called.append(True))
+        with self.assertRaisesRegex(ValueError, "Invalid category"):
+            runtime.process(image_data_uri(), image_data_uri(), "unknown")
+        self.assertEqual(called, [])
+
+    def test_malformed_image_payload_is_rejected(self):
+        with self.assertRaises(ValueError):
+            decode_image_data_uri("data:image/png;base64,not_base64!")
+
+    def test_non_data_uri_is_rejected(self):
+        with self.assertRaises(ValueError):
+            decode_image_data_uri("https://example.com/photo.png")
+
+
+    def test_leffa_predictor_uses_the_dresscode_densepose_and_garment_contract(self):
+        import numpy as np
+
+        captured = {}
+
+        class FakeParsing:
+            def __call__(self, image):
+                captured["parse_size"] = image.size
+                return Image.new("L", (384, 512), 4), None
+
+        class FakeOpenPose:
+            def __call__(self, image):
+                captured["pose_size"] = image.size
+                return {"pose_keypoints_2d": []}
+
+        class FakeDensePose:
+            def predict_iuv(self, image):
+                captured["densepose_input"] = image.shape
+                array = np.zeros((1024, 768, 3), dtype=np.uint8)
+                array[:, :, 0] = 17
+                array[:, :, 1] = 80
+                array[:, :, 2] = 160
+                return array
+
+        class FakeTransform:
+            def __call__(self, data):
+                captured["person"] = data["src_image"][0].getpixel((0, 0))
+                captured["garment"] = data["ref_image"][0].getpixel((0, 0))
+                captured["mask_size"] = data["mask"][0].size
+                densepose = np.asarray(data["densepose"][0])
+                captured["densepose_pixel"] = tuple(densepose[0, 0])
+                return data
+
+        class FakeInference:
+            def __call__(self, data, **kwargs):
+                captured["inference_args"] = kwargs
+                return {"generated_image": [Image.new("RGB", (768, 1024), (30, 40, 50))]}
+
+        def resize(image, width, height):
+            return image.resize((width, height))
+
+        def mask_builder(parsed, keypoints, category):
+            captured["category"] = category
+            return Image.new("L", (384, 512), 255)
+
+        predictor = LeffaDressCodePredictor(
+            parsing=FakeParsing(),
+            openpose=FakeOpenPose(),
+            densepose=FakeDensePose(),
+            transform=FakeTransform(),
+            inference=FakeInference(),
+            helpers={"resize_and_center": resize, "get_agnostic_mask_dc": mask_builder},
+        )
+        person = Image.new("RGB", (120, 160), (10, 20, 30))
+        garment = Image.new("RGB", (100, 140), (70, 80, 90))
+        result = predictor(person, garment, "lower_body")
+
+        self.assertEqual(result.getpixel((0, 0)), (30, 40, 50))
+        self.assertEqual(captured["person"], (10, 20, 30))
+        self.assertEqual(captured["garment"], (70, 80, 90))
+        self.assertEqual(captured["category"], "lower_body")
+        self.assertEqual(captured["parse_size"], (384, 512))
+        self.assertEqual(captured["pose_size"], (384, 512))
+        self.assertEqual(captured["mask_size"], (768, 1024))
+        self.assertEqual(captured["densepose_input"], (1024, 768, 3))
+        self.assertEqual(captured["densepose_pixel"], (17, 17, 17))
+        self.assertEqual(captured["inference_args"]["num_inference_steps"], 30)
+        self.assertEqual(captured["inference_args"]["guidance_scale"], 2.5)
+
+    def test_checkpoint_patch_is_safe_to_apply_twice(self):
+        from pathlib import Path
+        import tempfile
+
+        original = '''            self.load_state_dict(torch.load(
+                pretrained_model, map_location="cpu"))'''
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "model.py"
+            source.write_text(original, encoding="utf-8")
+            patch_leffa_checkpoint_loading(source)
+            patched = source.read_text(encoding="utf-8")
+            self.assertIn("mmap=True", patched)
+            self.assertIn("weights_only=True", patched)
+            patch_leffa_checkpoint_loading(source)
+            self.assertEqual(source.read_text(encoding="utf-8"), patched)
+
+
+if __name__ == "__main__":
+    unittest.main()

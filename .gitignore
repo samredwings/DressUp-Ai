@@ -13,3 +13,6 @@ captures/
 .externalNativeBuild
 .cxx/
 local.properties
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/

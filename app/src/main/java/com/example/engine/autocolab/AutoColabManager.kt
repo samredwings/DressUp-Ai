@@ -50,11 +50,11 @@ class AutoColabManager(private val context: Context) {
         // GitHub-hosted notebook URL (public repo)
         // The notebook is hosted on GitHub and opened via Colab
         private const val NOTEBOOK_GITHUB_URL =
-            "https://github.com/samredwings/dressup-colab-backend/blob/main/DressUp_TryOn_Backend.ipynb"
+            "https://github.com/samredwings/DressUp-Ai/blob/main/server/DressUp_TryOn_Backend.ipynb"
 
         // Colab opens notebooks from GitHub with this URL pattern
         private const val COLAB_OPEN_URL =
-            "https://colab.research.google.com/github/samredwings/dressup-colab-backend/blob/main/DressUp_TryOn_Backend.ipynb"
+            "https://colab.research.google.com/github/samredwings/DressUp-Ai/blob/main/server/DressUp_TryOn_Backend.ipynb"
     }
 
     private val okHttpClient = OkHttpClient.Builder()
