@@ -2,7 +2,6 @@ package com.example.engine
 
 import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -13,7 +12,6 @@ class ImageEnhancerRegressionTest {
 
     @Test
     fun skinPreservationKeepsOriginalSkinAndGeneratedGarmentPixels() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val original = Bitmap.createBitmap(3, 1, Bitmap.Config.ARGB_8888).apply {
             setPixel(0, 0, 0xFFC08060.toInt()) // Light skin region
             setPixel(1, 0, 0xFF50382C.toInt()) // Deeper skin tone
@@ -23,7 +21,7 @@ class ImageEnhancerRegressionTest {
             eraseColor(0xFF40D080.toInt())
         }
 
-        val enhancer = ImageEnhancer(context)
+        val enhancer = ImageEnhancer()
         val method = ImageEnhancer::class.java.getDeclaredMethod(
             "preserveSkinTone",
             Bitmap::class.java,
@@ -47,7 +45,6 @@ class ImageEnhancerRegressionTest {
 
     @Test
     fun enhancerDoesNotReplaceGeneratedNonSkinPixelsWithOriginalPhoto() = runBlocking {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val original = Bitmap.createBitmap(80, 80, Bitmap.Config.ARGB_8888).apply {
             eraseColor(android.graphics.Color.BLACK)
             setPixel(40, 40, android.graphics.Color.BLUE)
@@ -56,7 +53,7 @@ class ImageEnhancerRegressionTest {
             eraseColor(android.graphics.Color.GREEN)
         }
 
-        val result = ImageEnhancer(context).enhanceTryOnResult(generated, original)
+        val result = ImageEnhancer().enhanceTryOnResult(generated, original)
 
         assertEquals(
             "The generated non-skin garment pixel should survive the entire enhancement pipeline",
