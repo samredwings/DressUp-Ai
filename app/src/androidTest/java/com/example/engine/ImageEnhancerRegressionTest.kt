@@ -21,14 +21,9 @@ class ImageEnhancerRegressionTest {
             eraseColor(0xFF40D080.toInt())
         }
 
-        val enhancer = ImageEnhancer()
-        val method = ImageEnhancer::class.java.getDeclaredMethod(
-            "preserveSkinTone",
-            Bitmap::class.java,
-            Bitmap::class.java
-        ).apply { isAccessible = true }
-
-        val result = method.invoke(enhancer, generated, original) as Bitmap
+        val result = runBlocking {
+            ImageEnhancer().enhanceTryOnResult(generated, original)
+        }
 
         assertEquals("Light skin should be restored from the original", original.getPixel(0, 0), result.getPixel(0, 0))
         assertEquals("Deeper skin tones should also be preserved", original.getPixel(1, 0), result.getPixel(1, 0))
