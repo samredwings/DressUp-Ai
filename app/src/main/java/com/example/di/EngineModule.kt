@@ -29,8 +29,8 @@ object EngineModule {
 
     @Provides
     @Singleton
-    fun provideImageEnhancer(@ApplicationContext context: Context): ImageEnhancer {
-        return ImageEnhancer(context)
+    fun provideImageEnhancer(): ImageEnhancer {
+        return ImageEnhancer()
     }
 
     @Provides
@@ -58,8 +58,9 @@ object EngineModule {
     fun provideTryOnPipeline(
         @ApplicationContext context: Context,
         unifiedGpuManager: UnifiedGpuManager,
-        freeCloudClient: FreeCloudClient
+        freeCloudClient: FreeCloudClient,
+        imageEnhancer: ImageEnhancer
     ): TryOnPipelineV3 {
-        return TryOnPipelineV3(context, unifiedGpuManager, freeCloudClient)
+        return TryOnPipelineV3(context, unifiedGpuManager, freeCloudClient, imageEnhancer)
     }
 }

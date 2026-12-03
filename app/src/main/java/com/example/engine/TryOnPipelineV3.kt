@@ -47,7 +47,8 @@ private data class TryOnOutput(val bitmap: Bitmap, val backendUsed: String)
 class TryOnPipelineV3(
     private val context: Context,
     private val unifiedGpuManager: UnifiedGpuManager,
-    private val freeCloudClient: FreeCloudClient
+    private val freeCloudClient: FreeCloudClient,
+    private val imageEnhancer: ImageEnhancer
 ) {
 
     companion object {
@@ -63,7 +64,6 @@ class TryOnPipelineV3(
     }
 
     private val deviceProfiler = DeviceProfiler(context)
-    private val imageEnhancer = ImageEnhancer(context)
     private val hfManager = HuggingFaceManager(context)
 
     private var poseLandmarker: PoseLandmarker? = null
