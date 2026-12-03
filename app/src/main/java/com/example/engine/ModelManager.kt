@@ -11,6 +11,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,11 +26,25 @@ class ModelManager(private val context: Context) {
     companion object {
         private const val TAG = "ModelManager"
 
-        // Free model sources (direct download URLs)
+        internal const val POSE_MODEL_FILE_NAME = "pose_landmarker_lite.task"
+        internal const val SEGMENTATION_MODEL_FILE_NAME = "selfie_multiclass_256x256.tflite"
+        internal const val SEGMENTATION_MODEL_URL =
+            "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite"
+        internal const val SEGMENTATION_MODEL_MAX_BYTES = 24L * 1024 * 1024
+        internal const val SEGMENTATION_MODEL_SHA256 =
+            "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
+
+        // Free model sources (direct download URLs).
         private val MODEL_SOURCES = mapOf(
             "mediapipe_pose" to "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
-            "mediapipe_segmentation" to "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite"
+            "mediapipe_segmentation" to SEGMENTATION_MODEL_URL
         )
+
+        internal fun modelFileNameFor(modelName: String): String? = when (modelName) {
+            "mediapipe_pose" -> POSE_MODEL_FILE_NAME
+            "mediapipe_segmentation" -> SEGMENTATION_MODEL_FILE_NAME
+            else -> null
+        }
 
         data class ModelInfo(
             val name: String,
@@ -46,17 +61,17 @@ class ModelManager(private val context: Context) {
         val SUPPORTED_MODELS = listOf(
             ModelInfo(
                 name = "Pose Detector (Lite)",
-                fileName = "pose_landmarker_lite.task",
+                fileName = POSE_MODEL_FILE_NAME,
                 sizeMb = 5.5f,
                 category = ModelCategory.POSE,
                 description = "Lightweight pose detection for all devices"
             ),
             ModelInfo(
                 name = "Selfie Segmentation",
-                fileName = "selfie_segmentation.tflite",
-                sizeMb = 0.2f,
+                fileName = SEGMENTATION_MODEL_FILE_NAME,
+                sizeMb = 16.4f,
                 category = ModelCategory.SEGMENTATION,
-                description = "Fast person segmentation"
+                description = "Multi-class segmentation for clothes, skin, hair, and background"
             )
         )
     }
@@ -76,12 +91,13 @@ class ModelManager(private val context: Context) {
     }
 
     fun isModelDownloaded(fileName: String): Boolean {
-        return File(modelsDir, fileName).exists()
+        val file = File(modelsDir, fileName)
+        return file.isFile && file.length() > 0L
     }
 
     fun getModelPath(fileName: String): String? {
         val file = File(modelsDir, fileName)
-        return if (file.exists()) file.absolutePath else null
+        return if (file.isFile && file.length() > 0L) file.absolutePath else null
     }
 
     /**
@@ -93,20 +109,18 @@ class ModelManager(private val context: Context) {
             val url = MODEL_SOURCES[modelName]
                 ?: throw IllegalArgumentException("Unknown model: $modelName")
 
-            val fileName = when (modelName) {
-                "mediapipe_pose" -> "pose_landmarker_lite.task"
-                "mediapipe_segmentation" -> "selfie_segmentation.tflite"
-                else -> "$modelName.model"
-            }
+            val fileName = modelFileNameFor(modelName)
+                ?: throw IllegalArgumentException("Unknown model: $modelName")
 
             val outputFile = File(modelsDir, fileName)
             val tempFile = File(modelsDir, "$fileName.part")
             partialDownload = tempFile
             val maxBytes = when (modelName) {
                 "mediapipe_pose" -> 16L * 1024 * 1024
-                "mediapipe_segmentation" -> 8L * 1024 * 1024
+                "mediapipe_segmentation" -> SEGMENTATION_MODEL_MAX_BYTES
                 else -> throw IllegalArgumentException("Unsupported model: $modelName")
             }
+            val digest = MessageDigest.getInstance("SHA-256")
 
             emit(DownloadProgress.Starting)
 
@@ -127,6 +141,7 @@ class ModelManager(private val context: Context) {
                             val bytesRead = input.read(buffer)
                             if (bytesRead == -1) break
                             downloadedBytes += bytesRead
+                            digest.update(buffer, 0, bytesRead)
                             if (downloadedBytes > maxBytes) {
                                 throw IllegalStateException("Model download exceeds size limit")
                             }
@@ -140,6 +155,13 @@ class ModelManager(private val context: Context) {
                     }
                 }
                 if (downloadedBytes == 0L) throw IllegalStateException("Downloaded model is empty")
+            }
+
+            if (modelName == "mediapipe_segmentation") {
+                val actualSha256 = digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+                if (!actualSha256.equals(SEGMENTATION_MODEL_SHA256, ignoreCase = true)) {
+                    throw IllegalStateException("Segmentation model checksum mismatch")
+                }
             }
 
             if (outputFile.exists() && !outputFile.delete()) {
@@ -177,10 +199,10 @@ class ModelManager(private val context: Context) {
      */
     fun checkRequiredModels(): List<String> {
         val missing = mutableListOf<String>()
-        if (!isModelDownloaded("pose_landmarker_lite.task")) {
+        if (!isModelDownloaded(POSE_MODEL_FILE_NAME)) {
             missing.add("mediapipe_pose")
         }
-        if (!isModelDownloaded("selfie_segmentation.tflite")) {
+        if (!isModelDownloaded(SEGMENTATION_MODEL_FILE_NAME)) {
             missing.add("mediapipe_segmentation")
         }
         return missing
