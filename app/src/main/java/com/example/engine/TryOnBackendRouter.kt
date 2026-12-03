@@ -13,6 +13,9 @@ internal object TryOnBackendRouter {
         HUGGING_FACE
     }
 
+    fun isImplemented(backendId: String): Boolean =
+        runCatching { resolve(backendId) }.isSuccess
+
     fun resolve(backendId: String): Route = when (backendId.trim().lowercase()) {
         "selfhosted", "ngrok" -> Route.SELF_HOSTED
         "colab" -> Route.COLAB

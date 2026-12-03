@@ -1,5 +1,7 @@
 package com.example.engine.autocolab
 
+import com.example.engine.TryOnBackendRouter
+
 import android.content.Context
 import android.util.Log
 import com.example.engine.FreeCloudClient
@@ -84,7 +86,7 @@ class UnifiedGpuManager(
             BackendInfo(
                 id = "lightning",
                 name = "Lightning AI",
-                description = "Free GPU credits. Good for quick jobs.",
+                description = "Coming soon — connection is not implemented yet.",
                 gpu = "NVIDIA T4",
                 dailyHours = "Varies",
                 setupDifficulty = SetupDifficulty.EASY,
@@ -95,7 +97,7 @@ class UnifiedGpuManager(
             BackendInfo(
                 id = "modal",
                 name = "Modal Labs",
-                description = "Free serverless GPU. Pay only for what you use (free tier).",
+                description = "Coming soon — connection is not implemented yet.",
                 gpu = "NVIDIA T4",
                 dailyHours = "~$5 free credit",
                 setupDifficulty = SetupDifficulty.HARD,
@@ -117,7 +119,7 @@ class UnifiedGpuManager(
             BackendInfo(
                 id = "runpod",
                 name = "RunPod Serverless",
-                description = "Free tier GPU. Serverless = only pay when running.",
+                description = "Coming soon — connection is not implemented yet.",
                 gpu = "NVIDIA RTX A4000",
                 dailyHours = "Free tier",
                 setupDifficulty = SetupDifficulty.HARD,
@@ -213,7 +215,7 @@ class UnifiedGpuManager(
                 val statuses = scanAllBackends()
 
                 // Step 2: Find already-active backends
-                val activeBackends = statuses.filter { it.isActive }
+                val activeBackends = statuses.filter { it.isActive && TryOnBackendRouter.isImplemented(it.info.id) }
 
                 // Step 3: Determine best backend to connect to
                 val backendToConnect = when {
@@ -259,6 +261,13 @@ class UnifiedGpuManager(
      * Connect to a specific backend by ID.
      */
     fun connectToBackend(backendId: String) {
+        if (!TryOnBackendRouter.isImplemented(backendId)) {
+            _state.value = UnifiedState.Failed(
+                reason = "${BACKENDS.find { it.id == backendId }?.name ?: backendId} is coming soon; its connection is not implemented yet.",
+                fallbackOptions = listOf("selfhosted", "colab", "kaggle", "huggingface")
+            )
+            return
+        }
         val backend = BACKENDS.find { it.id == backendId }
             ?: throw IllegalArgumentException("Unknown backend: $backendId")
         scope.launch {
@@ -438,7 +447,7 @@ class UnifiedGpuManager(
      * Scans all backends in parallel to check availability.
      */
     private suspend fun scanAllBackends(): List<BackendStatus> = coroutineScope {
-        BACKENDS.map { backend ->
+        BACKENDS.filter { TryOnBackendRouter.isImplemented(it.id) }.map { backend ->
             async {
                 scanBackend(backend)
             }

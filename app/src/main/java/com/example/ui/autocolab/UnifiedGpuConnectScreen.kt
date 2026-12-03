@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.engine.autocolab.UnifiedGpuManager
+import com.example.engine.TryOnBackendRouter
 import kotlinx.coroutines.launch
 
 /**
@@ -201,17 +202,17 @@ private fun IdleContent(
                 BackendListItem(
                     icon = Icons.Default.Bolt,
                     name = "Lightning AI",
-                    detail = "Free GPU credits"
+                    detail = "Coming soon — connection is not implemented"
                 )
                 BackendListItem(
                     icon = Icons.Default.Storage,
                     name = "Modal Labs",
-                    detail = "Free serverless GPU"
+                    detail = "Coming soon — connection is not implemented"
                 )
                 BackendListItem(
                     icon = Icons.Default.DeveloperBoard,
                     name = "RunPod",
-                    detail = "Free tier GPU"
+                    detail = "Coming soon — connection is not implemented"
                 )
             }
         }
@@ -276,9 +277,6 @@ private fun ScanningContent() {
             ScanItem("Checking Kaggle...")
             ScanItem("Checking Google Colab...")
             ScanItem("Checking Hugging Face...")
-            ScanItem("Checking Lightning AI...")
-            ScanItem("Checking Modal Labs...")
-            ScanItem("Checking RunPod...")
         }
     }
 }
@@ -545,6 +543,7 @@ private fun BackendStatusCard(
     isRecommended: Boolean,
     onSelect: () -> Unit
 ) {
+    val selectable = TryOnBackendRouter.isImplemented(status.info.id)
     val cardColor = when {
         status.isActive -> MaterialTheme.colorScheme.primaryContainer
         status.isAvailable -> MaterialTheme.colorScheme.secondaryContainer
@@ -553,6 +552,7 @@ private fun BackendStatusCard(
 
     Card(
         onClick = onSelect,
+        enabled = selectable,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = cardColor)
     ) {
@@ -577,7 +577,7 @@ private fun BackendStatusCard(
                     }
                 }
                 Text(
-                    status.info.description,
+                    if (selectable) status.info.description else "Coming soon — connection is not implemented",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

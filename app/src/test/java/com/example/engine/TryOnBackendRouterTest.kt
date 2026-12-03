@@ -14,6 +14,17 @@ class TryOnBackendRouterTest {
         assertEquals(TryOnBackendRouter.Route.HUGGING_FACE, TryOnBackendRouter.resolve("huggingface"))
     }
 
+
+    @Test
+    fun capabilityCheckMatchesImplementedProviders() {
+        listOf("selfhosted", "ngrok", "colab", "kaggle", "huggingface").forEach {
+            org.junit.Assert.assertTrue("$it should be selectable", TryOnBackendRouter.isImplemented(it))
+        }
+        listOf("lightning", "modal", "runpod", "unknown").forEach {
+            org.junit.Assert.assertFalse("$it should be marked coming soon", TryOnBackendRouter.isImplemented(it))
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun lightningDoesNotSilentlyRouteToHuggingFace() {
         TryOnBackendRouter.resolve("lightning")
