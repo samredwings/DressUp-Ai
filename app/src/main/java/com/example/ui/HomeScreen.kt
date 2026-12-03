@@ -243,7 +243,7 @@ fun HomeScreen(
                         selectingPersonImage = true
                         imagePicker.launch(arrayOf("image/*"))
                     }
-                    ImageSelectionRow("Dress photo", selectedGarmentImage) {
+                    ImageSelectionRow("Garment photo", selectedGarmentImage) {
                         selectingPersonImage = false
                         imagePicker.launch(arrayOf("image/*"))
                     }
@@ -259,6 +259,8 @@ fun HomeScreen(
                                     GarmentCategory.UPPER -> "Top"
                                     GarmentCategory.LOWER -> "Bottoms"
                                     GarmentCategory.OUTERWEAR -> "Outerwear"
+                                    GarmentCategory.LINGERIE -> "Lingerie"
+                                    GarmentCategory.SWIMWEAR -> "Swimwear"
                                     GarmentCategory.UNDEFINED -> "Dress"
                                 }
                             )
@@ -271,7 +273,9 @@ fun HomeScreen(
                                 GarmentCategory.DRESS to "Dress",
                                 GarmentCategory.UPPER to "Top",
                                 GarmentCategory.LOWER to "Bottoms",
-                                GarmentCategory.OUTERWEAR to "Outerwear"
+                                GarmentCategory.OUTERWEAR to "Outerwear",
+                                GarmentCategory.LINGERIE to "Lingerie",
+                                GarmentCategory.SWIMWEAR to "Swimwear"
                             ).forEach { (category, label) ->
                                 DropdownMenuItem(
                                     text = { Text(label) },
@@ -475,7 +479,9 @@ private fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
         "Dresses" to Icons.Default.Female,
         "Tops" to Icons.Default.Checkroom,
         "Bottoms" to Icons.Default.Male,
-        "Outerwear" to Icons.Default.Layers
+        "Outerwear" to Icons.Default.Layers,
+        "Lingerie" to Icons.Default.Favorite,
+        "Swimwear" to Icons.Default.Apps
     )
     LazyRow(
         modifier = Modifier.padding(vertical = 8.dp),

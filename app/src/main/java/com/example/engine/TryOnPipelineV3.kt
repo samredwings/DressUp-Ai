@@ -389,11 +389,7 @@ class TryOnPipelineV3(
         val backendName = connected?.backend?.id ?: "huggingface"
         emit(TryOnState.CloudGenerating("Connecting to free AI backend", 0.3f, backendName))
 
-        val categoryStr = when (category) {
-            GarmentCategory.DRESS -> "dresses"
-            GarmentCategory.LOWER -> "lower_body"
-            else -> "upper_body"
-        }
+        val categoryStr = GarmentCategoryMapper.toBackendCategory(category)
 
         return try {
             emit(TryOnState.CloudGenerating("Generating photorealistic try-on", 0.5f, backendName))
@@ -468,7 +464,7 @@ class TryOnPipelineV3(
         val rightHip = landmarks[24]
 
         return when (category) {
-            GarmentCategory.UPPER -> {
+            GarmentCategory.UPPER, GarmentCategory.OUTERWEAR -> {
                 val left = (min(leftShoulder.x(), rightShoulder.x()) * w * 0.85f).toInt()
                     .coerceAtLeast(0)
                 val top = (min(leftShoulder.y(), rightShoulder.y()) * h * 0.9f).toInt()
@@ -477,6 +473,24 @@ class TryOnPipelineV3(
                     .coerceAtMost(bitmap.width)
                 val bottom = (((leftHip.y() + rightHip.y()) / 2f) * h * 1.05f).toInt()
                     .coerceAtMost(bitmap.height)
+                Rect(left, top, right, bottom)
+            }
+            GarmentCategory.LINGERIE -> {
+                val shoulderY = (leftShoulder.y() + rightShoulder.y()) / 2f
+                val hipY = (leftHip.y() + rightHip.y()) / 2f
+                val left = (min(leftShoulder.x(), rightShoulder.x()) * w * 0.9f).toInt().coerceAtLeast(0)
+                val right = (max(leftShoulder.x(), rightShoulder.x()) * w * 1.1f).toInt().coerceAtMost(bitmap.width)
+                val top = (shoulderY * h * 0.95f).toInt().coerceAtLeast(0)
+                val bottom = (((shoulderY + hipY) / 2f) * h).toInt().coerceAtMost(bitmap.height)
+                Rect(left, top, right, bottom)
+            }
+            GarmentCategory.SWIMWEAR -> {
+                val left = (min(min(leftShoulder.x(), leftHip.x()), min(rightShoulder.x(), rightHip.x())) * w * 0.9f)
+                    .toInt().coerceAtLeast(0)
+                val right = (max(max(leftShoulder.x(), leftHip.x()), max(rightShoulder.x(), rightHip.x())) * w * 1.1f)
+                    .toInt().coerceAtMost(bitmap.width)
+                val top = (min(leftShoulder.y(), rightShoulder.y()) * h * 0.9f).toInt().coerceAtLeast(0)
+                val bottom = (max(leftHip.y(), rightHip.y()) * h * 1.05f).toInt().coerceAtMost(bitmap.height)
                 Rect(left, top, right, bottom)
             }
             GarmentCategory.LOWER -> {
@@ -510,9 +524,17 @@ class TryOnPipelineV3(
         val w = bitmap.width
         val h = bitmap.height
         return when (category) {
-            GarmentCategory.UPPER -> Rect(
+            GarmentCategory.UPPER, GarmentCategory.OUTERWEAR -> Rect(
                 (w * 0.15).toInt(), (h * 0.15).toInt(),
                 (w * 0.85).toInt(), (h * 0.55).toInt()
+            )
+            GarmentCategory.LINGERIE -> Rect(
+                (w * 0.2).toInt(), (h * 0.28).toInt(),
+                (w * 0.8).toInt(), (h * 0.62).toInt()
+            )
+            GarmentCategory.SWIMWEAR -> Rect(
+                (w * 0.15).toInt(), (h * 0.18).toInt(),
+                (w * 0.85).toInt(), (h * 0.76).toInt()
             )
             GarmentCategory.LOWER -> Rect(
                 (w * 0.2).toInt(), (h * 0.45).toInt(),

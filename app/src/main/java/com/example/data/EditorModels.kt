@@ -5,7 +5,13 @@ import android.graphics.PointF
 import android.net.Uri
 
 enum class GarmentCategory {
-    DRESS, UPPER, LOWER, OUTERWEAR, UNDEFINED
+    DRESS,
+    UPPER,
+    LOWER,
+    OUTERWEAR,
+    LINGERIE,
+    SWIMWEAR,
+    UNDEFINED
 }
 
 enum class FabricStyle {
