@@ -19,7 +19,7 @@ internal object TryOnBackendRouter {
         val isActive: Boolean
     )
 
-    /** Select an active backend first, then HF, otherwise launch Colab as fallback. */
+    /** Prefer active GPU backends, then reachable HF, then Colab as the launch fallback. */
     fun selectBackendToConnect(candidates: List<BackendCandidate>): String {
         val supported = candidates.filter { isImplemented(it.id) }
         val active = supported.filter { it.isActive }
