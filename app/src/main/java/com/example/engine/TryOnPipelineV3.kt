@@ -596,8 +596,7 @@ class TryOnPipelineV3(
         val pixels = IntArray(width * height)
         for (i in maskBytes.indices) {
             val category = maskBytes[i].toInt()
-            val value = if (category == CATEGORY_CLOTHES) 255 else 0
-            pixels[i] = value
+            pixels[i] = clothesMaskAlphaPixel(category)
         }
         maskBitmap.setPixels(pixels, 0, width, 0, 0, width, height)
         return maskBitmap
@@ -662,3 +661,8 @@ class TryOnPipelineV3(
 }
 
 
+
+
+/** ARGB pixel encoding consumed by Bitmap.setPixels for an ALPHA_8 mask. */
+internal fun clothesMaskAlphaPixel(category: Int): Int =
+    if (category == 4) 0xFF000000.toInt() else 0x00000000

@@ -43,6 +43,7 @@ This document records the current implementation status after verification again
 - [x] Add explicit lingerie and swimwear categories and local region handling.
 - [x] Add an optional Colab Leffa DressCode garment-conditioned backend. It passes both the person and garment images with a supported category; it does not use text-only inpainting or a synthetic overlay as a fallback.
 - [ ] Run the notebook on a real Colab CUDA GPU and verify model initialization, tunnel registration, and a full end-to-end try-on request. This has not been tested in the Android sandbox.
+- [x] Fix the on-device SelfieMulticlass clothing-mask alpha encoding: category 4 now writes an opaque ARGB alpha pixel instead of the blue-channel value 255, which could leave the ALPHA_8 mask transparent. Added regression tests for clothing and non-clothing categories.
 - [ ] Improve the lightweight local rectangular garment preview; it is not a photorealistic virtual try-on engine.
 - [ ] Accept try-on quality only after documented visual review across people, poses, garments, and image conditions.
 
@@ -99,11 +100,11 @@ Both commands should return no matches. GitHub may also retain cached views or p
 
 ## Priority 7 — Release acceptance
 
-- [x] Run Android unit tests after the remediation changes (**29 passed, 0 failed** on 2026-12-05).
+- [x] Run Android unit tests after the remediation changes (**31 passed, 0 failed** on 2026-12-05, including two new clothes-mask encoding tests).
 - [x] Run the 16-test Python Colab/API/notebook suite (**16 passed** on 2026-12-05).
-- [x] Build and signature-verify the current debug APK after the source changes in this pass.
+- [x] Build and signature-verify the current debug APK after the source changes in this pass, including the clothes-mask correction (68,354,111 bytes; v2 signature verified).
 - [x] Install and run the current APK in the sandbox emulator; verify app startup and backend auto-connect, and scan Logcat for fatal crashes.
 - [ ] Verify a complete hosted Leffa try-on on a real Colab GPU.
 - [ ] Pass the visual quality review and complete physical-device, API-level, memory, accessibility, and signed-release checks.
 
-**Release status: not production-ready.** Android/Python tests, debug APK packaging, emulator startup, and a one-off Hugging Face synthetic inference smoke test pass. Real Colab GPU inference, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, signed release validation, and credential-history cleanup remain open.
+**Release status: not production-ready.** Android/Python tests (31/16), debug APK packaging and v2 signature verification, previous emulator startup checks, and a one-off Hugging Face synthetic inference smoke test pass. The latest segmentation-mask correction has not yet been exercised in an attached emulator. Real Colab GPU inference, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, signed release validation, and credential-history cleanup remain open.
