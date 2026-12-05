@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.engine.autocolab.UnifiedGpuManager
+import com.example.engine.autocolab.HUGGINGFACE_SPACE_DETAIL
 import com.example.engine.TryOnBackendRouter
 import kotlinx.coroutines.launch
 
@@ -197,7 +198,7 @@ private fun IdleContent(
                 BackendListItem(
                     icon = Icons.Default.FlashOn,
                     name = "Hugging Face",
-                    detail = "No setup, instant, 1,000 req/month"
+                    detail = HUGGINGFACE_SPACE_DETAIL
                 )
                 BackendListItem(
                     icon = Icons.Default.Bolt,
@@ -378,14 +379,14 @@ private fun ConnectedContent(
             ) {
                 InfoRow(label = "Backend", value = backend.name)
                 InfoRow(label = "GPU", value = gpuName)
-                InfoRow(label = "Daily Limit", value = backend.dailyHours)
+                InfoRow(label = "Usage", value = backend.dailyHours)
                 InfoRow(label = "Cost", value = "Free")
                 InfoRow(label = "Status", value = "Ready")
             }
         }
 
         Text(
-            "You can now use photorealistic AI try-on with free GPU power!",
+            "The selected hosted backend is connected. Queue times and output quality depend on service availability and runtime.",
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center
         )

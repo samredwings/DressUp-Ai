@@ -1,6 +1,6 @@
 # DressUp-AI Roadmap and Remediation Status
 
-**Status date:** 2026-12-04
+**Status date:** 2026-12-05
 **Repository:** `samredwings/DressUp-Ai`
 **Default branch:** `main`
 
@@ -8,22 +8,22 @@ This document records the current implementation status after verification again
 
 ## Verified baseline
 
-- Android Gradle unit tests pass using the checked-in wrapper (Gradle 9.6.1).
-- The Python Colab backend suite has 16 passing tests, including notebook syntax, preprocessing, authentication, and API contract tests.
+- Android Gradle unit tests pass using the checked-in wrapper (Gradle 9.6.1): **29 tests, 0 failures, 0 errors** on 2026-12-05.
+- The Python Colab backend suite has **16 passing tests** on 2026-12-05, including notebook syntax, preprocessing, authentication, and API contract tests.
 - The MediaPipe segmentation download uses the clothes-capable multiclass model, a bounded 24 MiB download, and SHA-256 verification.
 - Downloaded MediaPipe models are loaded from app storage; the device profiler requires both appropriate hardware and the required model files before recommending the on-device AI mode.
 - Hosted backends are explicitly routed. Unsupported Lightning AI, Modal, and RunPod entries are marked coming soon and cannot be selected.
 - Lingerie and swimwear categories are present in the app. The current Leffa DressCode model has no separate labels for them, so those categories map to its supported `upper_body` input.
 - The Colab notebook and server API are in this repository. The notebook uses a pinned Leffa DressCode model and requires a CUDA GPU, approximately 8.2 GB of model assets, a compatible Detectron2 build, and an ngrok token.
-- No final debug APK has been produced during this remediation sequence. The planned final APK build and emulator run remain pending.
+- The debug APK was assembled, v2-signature-verified, installed, and launched on a Pixel 9 / Android 15 emulator on 2026-12-05. Document-picker image selection and the lightweight local overlay were exercised with neutral synthetic fixtures; this does not establish real-photo try-on quality.
 
 ## Priority 1 — Build and app startup
 
 - [x] Keep the checked-in Gradle wrapper and the toolchain that currently passes unit tests.
 - [x] Correct the README build instructions to match the actual wrapper, SDK, and JDK configuration.
 - [x] Compile the Android app and run `testDebugUnitTest` after the code changes.
-- [ ] Produce the final debug APK after the remaining source changes are complete.
-- [ ] Install and launch that final APK in the sandbox emulator; investigate startup and runtime errors.
+- [x] Produce the debug APK after the source changes in this remediation pass; verify its v2 signature and package metadata.
+- [x] Install and launch the updated APK in the Pixel 9 / Android 15 sandbox emulator; verify the home screen and GPU connection screen, and check Logcat for fatal app crashes.
 - [ ] Verify a signed release build and installation on physical Android devices.
 
 ## Priority 2 — Image selection, privacy, and result review
@@ -33,7 +33,7 @@ This document records the current implementation status after verification again
 - [x] Distinguish hosted results from local previews and local fallbacks.
 - [x] Preserve generated garment pixels in `ImageEnhancer`; the former `DST_IN`/original-image overlay defect is not present in the current implementation.
 - [ ] Extend orientation, crop, low-memory, and image-format tests across more Android API levels and devices.
-- [ ] Re-run visual before/after review with representative person and garment images after the final APK is installed.
+- [ ] Re-run visual before/after review with representative real-person and garment photos after the final APK is installed. The current emulator review used synthetic test fixtures only.
 
 ## Priority 3 — Try-on inference and model assets
 
@@ -54,8 +54,9 @@ This document records the current implementation status after verification again
 - [x] Mark Lightning AI, Modal, and RunPod as coming soon until their connection and inference implementations exist.
 - [x] Replace the dead Colab notebook URL with the notebook stored in this repository.
 - [x] Require the Colab pairing token for inference requests; validate JSON images and categories and fail closed when inference fails.
-- [ ] Validate the current public Hugging Face Space as a stable provider. It remains a single experimental SM4LL-VTON Gradio endpoint; other Spaces found during research use different APIs or licensing terms and are not drop-in fallbacks.
-- [ ] Test hosted timeouts, retries, sleeping/restarting services, image cleanup, retention, and real provider availability.
+- [x] Verify the current public Hugging Face Space API contract: `/gradio_api/info` returned HTTP 200 and advertised `/generate`; a synthetic fixture request completed and returned a WebP result on 2026-12-05. The Space reported CPU Basic runtime and queued processing, so this does **not** establish stable production availability.
+- [x] Align automatic Hugging Face discovery with the actual Gradio Space `/generate` health contract instead of the unrelated legacy Inference API status hostname. Add regression tests and verify Auto-Connect selects Hugging Face in the Android emulator.
+- [ ] Test hosted timeouts, retries, sleeping/restarting services, image cleanup, retention, real-photo output quality, and sustained provider availability.
 - [ ] Verify the deployed pairing server and Colab tunnel end to end.
 
 ## Priority 5 — Security and model management
@@ -98,11 +99,11 @@ Both commands should return no matches. GitHub may also retain cached views or p
 
 ## Priority 7 — Release acceptance
 
-- [x] Run Android unit tests after the remediation changes.
-- [x] Run the 16-test Python Colab/API/notebook suite.
-- [ ] Build the final debug APK once the remaining code changes are complete.
-- [ ] Install and run the APK in the sandbox emulator; inspect Logcat and fix any crashes or incorrect states.
+- [x] Run Android unit tests after the remediation changes (**29 passed, 0 failed** on 2026-12-05).
+- [x] Run the 16-test Python Colab/API/notebook suite (**16 passed** on 2026-12-05).
+- [x] Build and signature-verify the current debug APK after the source changes in this pass.
+- [x] Install and run the current APK in the sandbox emulator; verify app startup and backend auto-connect, and scan Logcat for fatal crashes.
 - [ ] Verify a complete hosted Leffa try-on on a real Colab GPU.
 - [ ] Pass the visual quality review and complete physical-device, API-level, memory, accessibility, and signed-release checks.
 
-**Release status: not production-ready.** Automated source tests pass, but final APK runtime validation, real Colab GPU inference, Hugging Face endpoint reliability, visual quality acceptance, and credential-history cleanup remain open.
+**Release status: not production-ready.** Android/Python tests, debug APK packaging, emulator startup, and a one-off Hugging Face synthetic inference smoke test pass. Real Colab GPU inference, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, signed release validation, and credential-history cleanup remain open.

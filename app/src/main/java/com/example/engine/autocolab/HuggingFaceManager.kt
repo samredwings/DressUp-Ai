@@ -17,6 +17,16 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
+/** Public Gradio Space URL used by both discovery and try-on inference. */
+internal const val HUGGINGFACE_SPACE_URL = "https://sm4ll-vton-sm4ll-vton-demo.hf.space"
+internal const val HUGGINGFACE_SPACE_DETAIL = "No setup; public Space, queue times vary"
+internal const val HUGGINGFACE_SPACE_USAGE = "Public Space limits apply; queue times vary"
+
+/** Contract shared by the live health check and its regression tests. */
+internal object HuggingFaceSpaceContract {
+    fun supportsGeneration(endpointNames: Set<String>): Boolean = "/generate" in endpointNames
+}
+
 /**
  * Optional hosted virtual try-on backend using the public SM4LL-VTON Gradio Space.
  * Input photos are uploaded to Hugging Face for inference.
@@ -24,7 +34,6 @@ import java.util.concurrent.TimeUnit
 class HuggingFaceManager(private val context: Context) {
     companion object {
         private const val TAG = "HuggingFaceManager"
-        private const val SPACE_URL = "https://sm4ll-vton-sm4ll-vton-demo.hf.space"
         private const val MAX_IMAGE_SIDE = 1024
         private const val MAX_GENERATION_ATTEMPTS = 2
         private const val RETRY_DELAY_MS = 1500L
@@ -41,11 +50,15 @@ class HuggingFaceManager(private val context: Context) {
 
     suspend fun testConnection(): Boolean = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder().url("$SPACE_URL/gradio_api/info").get().build()
+            val request = Request.Builder().url("$HUGGINGFACE_SPACE_URL/gradio_api/info").get().build()
             okHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext false
-                val json = JSONObject(response.body?.string().orEmpty())
-                json.optJSONObject("named_endpoints")?.has("/generate") == true
+                val info = JSONObject(response.body?.string().orEmpty())
+                val endpoints = info.optJSONObject("named_endpoints")?.let { namedEndpoints ->
+                    val keys = namedEndpoints.keys()
+                    buildSet { while (keys.hasNext()) add(keys.next()) }
+                }.orEmpty()
+                HuggingFaceSpaceContract.supportsGeneration(endpoints)
             }
         } catch (e: Exception) {
             Log.w(TAG, "VTON Space health check failed: ${e.message}")
@@ -80,7 +93,7 @@ class HuggingFaceManager(private val context: Context) {
             if (imageUrl != null) return@repeat
             try {
                 val callRequest = Request.Builder()
-                    .url("$SPACE_URL/gradio_api/call/generate")
+                    .url("$HUGGINGFACE_SPACE_URL/gradio_api/call/generate")
                     .post(JSONObject().put("data", input).toString()
                         .toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()
@@ -94,7 +107,7 @@ class HuggingFaceManager(private val context: Context) {
                 }
 
                 val eventsRequest = Request.Builder()
-                    .url("$SPACE_URL/gradio_api/call/generate/$eventId")
+                    .url("$HUGGINGFACE_SPACE_URL/gradio_api/call/generate/$eventId")
                     .get()
                     .build()
                 imageUrl = okHttpClient.newCall(eventsRequest).execute().use { response ->
@@ -145,7 +158,7 @@ class HuggingFaceManager(private val context: Context) {
             .addFormDataPart("files", filename,
                 bytes.toRequestBody("image/jpeg".toMediaType()))
             .build()
-        val requestBuilder = Request.Builder().url("$SPACE_URL/gradio_api/upload").post(body)
+        val requestBuilder = Request.Builder().url("$HUGGINGFACE_SPACE_URL/gradio_api/upload").post(body)
         apiToken?.takeIf { it.isNotBlank() }?.let { requestBuilder.header("Authorization", "Bearer $it") }
         return okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
             val content = response.body?.string().orEmpty()

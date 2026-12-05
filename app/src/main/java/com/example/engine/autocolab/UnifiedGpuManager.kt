@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
  * 1. Self-Hosted PC (ngrok)     - Best quality, unlimited, uncensored
  * 2. Kaggle (P100 GPU)          - 30hrs/week, more reliable than Colab
  * 3. Google Colab (T4 GPU)      - 12hrs/day, easiest setup
- * 4. Hugging Face Inference API - No setup, instant, 1,000 req/month
+ * 4. Hugging Face try-on Space - No setup; public service with queue limits
  * 5. Lightning AI               - Free GPU credits
  * 6. Modal Labs               - Free serverless GPU
  * 7. RunPod Serverless        - Free tier GPU
@@ -108,9 +108,9 @@ class UnifiedGpuManager(
             BackendInfo(
                 id = "huggingface",
                 name = "Hugging Face",
-                description = "No setup needed! 1,000 free requests/month. Works instantly.",
+                description = HUGGINGFACE_SPACE_DETAIL,
                 gpu = "Shared GPU",
-                dailyHours = "1,000 req/month",
+                dailyHours = HUGGINGFACE_SPACE_USAGE,
                 setupDifficulty = SetupDifficulty.NONE,
                 autoConnectSupported = true,
                 reliability = Reliability.MEDIUM,
@@ -385,19 +385,19 @@ class UnifiedGpuManager(
     }
 
     private suspend fun connectHuggingFace() {
-        _state.value = UnifiedState.Connecting("Hugging Face", "Testing Inference API...")
+        _state.value = UnifiedState.Connecting("Hugging Face", "Checking public try-on Space...")
 
         val success = hfManager.testConnection()
 
         if (success) {
             _state.value = UnifiedState.Connected(
                 BACKENDS.first { it.id == "huggingface" },
-                "https://api-inference.huggingface.co",
+                HUGGINGFACE_SPACE_URL,
                 "Shared GPU"
             )
         } else {
             _state.value = UnifiedState.Failed(
-                "Hugging Face Inference API is not responding. It may be temporarily unavailable.",
+                "Hugging Face try-on Space is not responding or does not expose its generation endpoint.",
                 listOf("colab", "kaggle")
             )
         }
@@ -493,19 +493,15 @@ class UnifiedGpuManager(
     }
 
     private suspend fun scanHuggingFace(): Triple<Boolean, Boolean, String?> {
-        return try {
-            val request = Request.Builder()
-                .url("https://api-inference.huggingface.co/status")
-                .build()
-            val reachable = okHttpClient.newCall(request).execute().use { response ->
-                response.isSuccessful
-            }
-            Triple(reachable, false, if (reachable) null else "Inference API status check failed")
-        } catch (e: Exception) {
-            // Do not report Hugging Face as available after a network failure:
-            // that prevents the Colab launch fallback from being selected.
-            Triple(false, false, e.message ?: "Inference API status check failed")
-        }
+        // Probe the same public Space and /generate contract used by inference.
+        // The legacy api-inference.huggingface.co/status host is unrelated and
+        // could incorrectly mark a healthy Gradio try-on Space as unavailable.
+        val reachable = hfManager.testConnection()
+        return Triple(
+            reachable,
+            false,
+            if (reachable) null else "Hugging Face try-on Space is unavailable or has no /generate endpoint"
+        )
     }
 
     private suspend fun scanLightning(): Triple<Boolean, Boolean, String?> {

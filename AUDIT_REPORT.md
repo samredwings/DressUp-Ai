@@ -1,8 +1,10 @@
 # DressUp AI — security audit, build fixes and upgrade scope
 
-**Review date:** 10 November 2026  
+**Initial audit:** 10 November 2026
+
+**Verification update:** 5 December 2026
 **Input:** `DressUp-AI-App (1).zip`  
-**Result:** Source-level remediation applied. A signed/release APK was **not** built or validated in this environment.
+**Result:** Initial source remediation was applied. On 5 December 2026, the current debug APK was built and emulator-tested; the signed production release has not yet been built or validated.
 
 ## Executive summary
 
@@ -16,7 +18,7 @@ The supplied source had several build integration defects and security weaknesse
 | P0 — Build | Invalid repository group-regex escaping in `settings.gradle.kts`. | Corrected Kotlin string escaping. |
 | P0 — Build | Manifest referenced `.DressUpApplication` and `.MainActivity`, but source declares `com.example` package classes. | Manifest now references the fully qualified application and activity classes. |
 | P0 — Build/runtime | `CacheCleanupWorker` used Hilt assisted injection without `@HiltWorker` and without a Hilt-aware WorkManager factory. | Added `@HiltWorker`, `HiltWorkerFactory` application configuration, WorkManager Hilt dependencies, and disabled the default WorkManager initializer. |
-| P0 — Packaging | ZIP contained `gradlew` and wrapper properties but no `gradle-wrapper.jar`. | Updated wrapper distribution to Gradle 8.13 and documented the missing wrapper JAR. The JAR was not fabricated or copied from another project. |
+| P0 — Packaging | Initial source ZIP contained `gradlew` and wrapper properties but no `gradle-wrapper.jar`. | The current repository checkout contains the wrapper JAR and uses the checked-in Gradle 9.6.1 wrapper; the wrapper completed a clean build in the 5 Dec 2026 verification. |
 | P1 — Pairing auth | Notebook pairing relied on a short numeric code in status query strings, wildcard CORS, and permissive endpoint validation. | Replaced it with a 256-bit random bearer token, Authorization header polling, one-time retrieval, ten-minute expiry, bounded registration storage/body, HTTPS-only allowlisted tunnel origins, and no wildcard CORS. |
 | P1 — Colab endpoint | Flask `/tryon` had no authentication, permissive image handling, broad CORS, and exposed pairing information in its health/status path. | Removed Flask-CORS, require a constant-time-checked bearer token, bound request/image size and pixels, validate data URIs and categories, rate-limit requests, and return generic errors. |
 | P1 — Express API | Protected API routes lacked authentication; weak default secret configuration, unbounded input, caller-controlled webhook destinations and placeholder batch behavior were present. | API routes now fail closed until a 32-byte `API_ACCESS_TOKEN` is set; body/image/category limits and rate limiting are enforced; caller-supplied webhook URLs are no longer accepted; unimplemented batch returns HTTP 501. |
@@ -32,18 +34,18 @@ The supplied source had several build integration defects and security weaknesse
 
 ### Android
 
-- Android Gradle Plugin: **8.11.1**
-- Gradle distribution: **8.13**
-- Kotlin / Compose compiler plugin: **2.2.21**
+- Android Gradle Plugin: **9.3.1**
+- Gradle distribution: **9.6.1**
+- Kotlin / Compose compiler plugin: **2.3.21**
 - Compose BOM: **2026.09.00**
-- `compileSdk` / `targetSdk`: **36**
+- `compileSdk` / `targetSdk` / `minSdk`: **37 / 36 / 26**
 - Navigation Compose: **2.10.1**
 - Room: **2.8.5**
 - WorkManager: **2.12.0**
-- Dagger/Hilt: **2.57.2**
+- Dagger/Hilt: **2.60.1**
 - AndroidX Hilt Work: **1.2.0**
 
-The selected AGP/Gradle pair is aligned with Google's published compatibility table, and Kotlin 2.2.20–2.2.21 officially supports Gradle through 8.14 and AGP through 8.11.1. Compose's official setup documentation currently identifies BOM `2026.09.00` as the latest stable BOM. See the official references linked in the accompanying review response.
+The current AGP, Gradle, Kotlin, Compose, Room, WorkManager, and Hilt versions above were used together in the successful 5 December 2026 Android unit-test and debug-APK build. This build result validates the checked-in combination for this project; it does not replace ongoing compatibility and dependency-security review.
 
 ### Node backend
 
@@ -76,9 +78,13 @@ The `body-parser` override addresses CVE-2026-111181 / GHSA-27r3-jxmh-p828 (patc
 | Parse Gradle version catalog as TOML | Passed |
 | Parse Android XML resources | Passed — 11 files |
 | Kotlin source parsing with locally installed `kotlinc` | No Kotlin syntax/parser diagnostics found; full semantic compilation was unavailable because Android/Compose/Hilt dependencies were not present. |
-| Android Gradle build | **Not run:** wrapper JAR missing, Gradle executable unavailable, Android SDK not configured, and Gradle distribution cannot be fetched in this environment. |
+| Android Gradle build during initial audit (10 Nov 2026) | **Not run at that time:** wrapper JAR missing, Gradle executable unavailable, Android SDK not configured, and Gradle distribution could not be fetched in that environment. |
+| Android Gradle build and debug APK (5 Dec 2026) | **Passed:** `testDebugUnitTest` and `assembleDebug` succeeded using JDK 17 / Gradle 9.6.1; APK v2 signature verified; installed and launched on Pixel 9 / Android 15 emulator. |
+| Android unit tests (5 Dec 2026) | **Passed:** 29 tests, 0 failures, 0 errors. |
+| Python Colab/API/notebook tests (5 Dec 2026) | **Passed:** 16 tests with Flask installed in the isolated test environment. |
+| Hugging Face public Space smoke test (5 Dec 2026) | **Passed once with synthetic fixtures:** `/gradio_api/info` exposed `/generate`, upload and queue accepted, event completed, and a WebP image was returned. Space runtime was CPU Basic and processing was queued; stability and visual quality remain unverified. |
 | `npm install` / `npm audit` | **Not run to completion:** registry access failed with `EAI_AGAIN`; no lockfile or installed dependency tree was supplied. |
 
 ## Release status
 
-**Do not treat this ZIP as a verified release APK.** It is a source-level hardening and build-repair package. Before release, restore the official Gradle wrapper JAR (or generate it with a trusted Gradle 8.13 installation), run a clean Android build and device tests, update the remote notebooks, add the missing MediaPipe model-loading path and checksums, generate the npm lockfile, and run dependency scanners in a network-enabled CI environment.
+**The debug APK is now build- and emulator-verified, but this is not a production release.** Before release, complete real Colab CUDA inference, real-photo visual review, physical-device/API-level tests, a signed release build, external notebook/server deployment validation, credential revocation and Git-history cleanup, model checksum verification, the npm lockfile, and dependency scanning in network-enabled CI.
