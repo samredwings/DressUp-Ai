@@ -39,6 +39,7 @@ The app is **not production-ready**. The local engine is explicitly a lightweigh
 
 - The ViewModel rethrows coroutine cancellation and logs a non-cancellation history persistence exception without converting a successful generation into an app crash.
 - The pipeline rethrows cancellation rather than reporting it as a failed generation or starting a cloud-to-local fallback after cancellation.
+- The first hosted CI attempt exposed an obsolete `sdkmanager tools` default in `setup-android@v3`; the workflow was amended to install only `platform-tools` before the explicit API 37 install step.
 - The local categorical mask uses nearest-neighbour resampling; bilinear interpolation is deliberately avoided because it would invent category IDs between segmentation classes.
 
 ## Verification performed on 7 December 2026 (Asia/Dhaka)
@@ -54,7 +55,7 @@ The app is **not production-ready**. The local engine is explicitly a lightweigh
 | Document picker and local Try-On | Selected separate synthetic person and garment images; result displayed in the Before/After dialog in about 498 ms |
 | History persistence | Room row confirmed non-empty person URI, garment URI, result URI, category, and `local-overlay-preview` backend label |
 | App-specific fatal crash log | No app-specific `FATAL EXCEPTION` observed during this run |
-| GitHub Actions hosted workflow | Added, but the workflow run is pending the push; not yet claimed as passed |
+| GitHub Actions hosted workflow | First push run reached Android SDK setup but failed because `setup-android@v3` attempted to install the retired SDK package `tools`. The workflow now requests only `platform-tools` and installs API 37 separately; rerun status is pending. |
 | Real-person visual quality / hosted GPU inference | Not validated by this test |
 
 The emulator flow used neutral synthetic fixtures. The generated result screen labelled the engine `local-overlay-preview` and explicitly explained that it is a simple overlay, not photorealistic replacement. A system `droid.bluetooth` SIGABRT was observed in device logs during boot; it was outside the `com.example.dressup` process and did not prevent the app from staying in the foreground.

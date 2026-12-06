@@ -103,12 +103,12 @@ Both commands should return no matches. GitHub may also retain cached views or p
 
 ## Priority 7 — Release acceptance
 
-- [x] Add a GitHub Actions Android workflow for unit tests and debug APK packaging on `main` pushes, pull requests, and manual dispatch. The hosted workflow will execute after the changes are pushed; its result has not yet been observed in this local verification.
+- [x] Add a GitHub Actions Android workflow for unit tests and debug APK packaging on `main` pushes, pull requests, and manual dispatch. The first hosted run exposed an obsolete `sdkmanager tools` default; CI now installs only `platform-tools` before installing API 37 explicitly, and the rerun is pending.
 - [x] Add weekly Dependabot checks for Gradle, npm, and GitHub Actions definitions.
 - [x] Ignore and untrack IDE Gradle-sync state, generated Gradle problem reports, and the generated `changes.patchgit` file.
 - [x] Add environment-driven release signing configuration; incomplete signing environment configuration fails early. No signing key or secret is checked in.
 - [ ] Select a publisher-owned application ID to replace `com.example.dressup` before Play publication.
-- [ ] Run GitHub Actions on the pushed `main` commit and confirm the hosted runner succeeds; local Gradle verification does not substitute for the hosted CI result.
+- [ ] Confirm the GitHub Actions rerun succeeds on `main`; the first run failed before Gradle because the SDK setup action requested the retired `tools` package.
 
 - [x] Run Android unit tests after the audit remediation changes (**35 passed, 0 failed, 0 skipped** on 2026-12-07), including history URI and category-mask resampling regressions.
 - [x] Run the 16-test Python Colab/API/notebook suite (**16 passed** on 2026-12-05).
