@@ -1,9 +1,10 @@
 package com.example.ui
 
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.TryOnHistoryEntity
+import com.example.data.createTryOnHistoryEntity
 import com.example.data.GarmentCategory
 import com.example.data.TryOnHistoryDao
 import com.example.data.WardrobeDao
@@ -12,6 +13,7 @@ import com.example.engine.TryOnPipelineV3
 import com.example.engine.TryOnState
 import com.example.engine.autocolab.UnifiedGpuManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -80,6 +82,8 @@ class TryOnViewModel @Inject constructor(
     fun startTryOn(
         personImage: Bitmap,
         garmentImage: Bitmap,
+        personImageUri: String,
+        garmentImageUri: String,
         garmentCategory: GarmentCategory = GarmentCategory.DRESS,
         preferCloud: Boolean = false
     ) {
@@ -98,15 +102,21 @@ class TryOnViewModel @Inject constructor(
 
                     // Persist successful results to history
                     if (state is TryOnState.Success) {
-                        val historyItem = TryOnHistoryEntity(
-                            personImageUri = "", // Would be actual URI in production
-                            garmentImageUri = "",
+                        val historyItem = createTryOnHistoryEntity(
+                            personImageUri = personImageUri,
+                            garmentImageUri = garmentImageUri,
                             resultImageUri = state.resultUri,
                             backendUsed = state.backendUsed,
                             processingTimeMs = state.processingTimeMs,
-                            success = true
+                            category = garmentCategory.name.lowercase()
                         )
-                        historyDao.insertHistory(historyItem)
+                        try {
+                            historyDao.insertHistory(historyItem)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Log.e("TryOnViewModel", "Try-on succeeded but history could not be saved", error)
+                        }
                     }
                 }
         }

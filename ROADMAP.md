@@ -1,6 +1,6 @@
 # DressUp-AI Roadmap and Remediation Status
 
-**Status date:** 2026-12-05
+**Status date:** 2026-12-07
 **Repository:** `samredwings/DressUp-Ai`
 **Default branch:** `main`
 
@@ -8,14 +8,14 @@ This document records the current implementation status after verification again
 
 ## Verified baseline
 
-- Android Gradle unit tests pass using the checked-in wrapper (Gradle 9.6.1): **29 tests, 0 failures, 0 errors** on 2026-12-05.
+- Android Gradle unit tests pass using the checked-in wrapper (Gradle 9.6.1): **35 tests, 0 failures, 0 errors, 0 skipped** on 2026-12-07.
 - The Python Colab backend suite has **16 passing tests** on 2026-12-05, including notebook syntax, preprocessing, authentication, and API contract tests.
 - The MediaPipe segmentation download uses the clothes-capable multiclass model, a bounded 24 MiB download, and SHA-256 verification.
 - Downloaded MediaPipe models are loaded from app storage; the device profiler requires both appropriate hardware and the required model files before recommending the on-device AI mode.
 - Hosted backends are explicitly routed. Unsupported Lightning AI, Modal, and RunPod entries are marked coming soon and cannot be selected.
 - Lingerie and swimwear categories are present in the app. The current Leffa DressCode model has no separate labels for them, so those categories map to its supported `upper_body` input.
 - The Colab notebook and server API are in this repository. The notebook uses a pinned Leffa DressCode model and requires a CUDA GPU, approximately 8.2 GB of model assets, a compatible Detectron2 build, and an ngrok token.
-- The debug APK was assembled, v2-signature-verified, installed, and launched on a Pixel 9 / Android 15 emulator on 2026-12-05. Document-picker image selection and the lightweight local overlay were exercised with neutral synthetic fixtures; this does not establish real-photo try-on quality.
+- The updated debug APK was assembled, v2-signature-verified, installed, and launched on a Pixel 9 / Android 15 emulator on 2026-12-07. The full document-picker flow (person and garment), local Try-On execution, before/after result dialog, and a persisted history row with both original content URIs were verified using neutral synthetic fixtures. The local overlay preview is not photorealistic inference and this does not establish real-photo quality.
 
 ## Priority 1 — Build and app startup
 
@@ -23,12 +23,14 @@ This document records the current implementation status after verification again
 - [x] Correct the README build instructions to match the actual wrapper, SDK, and JDK configuration.
 - [x] Compile the Android app and run `testDebugUnitTest` after the code changes.
 - [x] Produce the debug APK after the source changes in this remediation pass; verify its v2 signature and package metadata.
-- [x] Install and launch the updated APK in the Pixel 9 / Android 15 sandbox emulator; verify the home screen and GPU connection screen, and check Logcat for fatal app crashes.
+- [x] Install and launch the updated APK in the Pixel 9 / Android 15 sandbox emulator; verify the home screen and GPU connection screen, and check app-specific Logcat for fatal app crashes.
+- [x] Verify the complete document-picker → Try-On → before/after dialog flow and confirm a history row persists non-empty person, garment, and result URIs.
 - [ ] Verify a signed release build and installation on physical Android devices.
 
 ## Priority 2 — Image selection, privacy, and result review
 
 - [x] Keep document-picker image selection and persisted URI access.
+- [x] Pass selected person and garment URIs through the Try-On callback and save both input URIs with the generated result; add validation and unit tests for history records.
 - [x] Keep explicit hosted-processing opt-in and the upload disclosure before submission.
 - [x] Distinguish hosted results from local previews and local fallbacks.
 - [x] Preserve generated garment pixels in `ImageEnhancer`; the former `DST_IN`/original-image overlay defect is not present in the current implementation.
@@ -44,6 +46,7 @@ This document records the current implementation status after verification again
 - [x] Add an optional Colab Leffa DressCode garment-conditioned backend. It passes both the person and garment images with a supported category; it does not use text-only inpainting or a synthetic overlay as a fallback.
 - [ ] Run the notebook on a real Colab CUDA GPU and verify model initialization, tunnel registration, and a full end-to-end try-on request. This has not been tested in the Android sandbox.
 - [x] Fix the on-device SelfieMulticlass clothing-mask alpha encoding: category 4 now writes an opaque ARGB alpha pixel instead of the blue-channel value 255, which could leave the ALPHA_8 mask transparent. Added regression tests for clothing and non-clothing categories.
+- [x] Resize the categorical segmentation map to the person-photo dimensions with nearest-neighbour sampling and validate the source buffer size before bitmap conversion. Added regression coverage for resampling and invalid dimensions.
 - [ ] Improve the lightweight local rectangular garment preview; it is not a photorealistic virtual try-on engine.
 - [ ] Accept try-on quality only after documented visual review across people, poses, garments, and image conditions.
 
@@ -100,11 +103,18 @@ Both commands should return no matches. GitHub may also retain cached views or p
 
 ## Priority 7 — Release acceptance
 
-- [x] Run Android unit tests after the remediation changes (**31 passed, 0 failed** on 2026-12-05, including two new clothes-mask encoding tests).
+- [x] Add a GitHub Actions Android workflow for unit tests and debug APK packaging on `main` pushes, pull requests, and manual dispatch. The hosted workflow will execute after the changes are pushed; its result has not yet been observed in this local verification.
+- [x] Add weekly Dependabot checks for Gradle, npm, and GitHub Actions definitions.
+- [x] Ignore and untrack IDE Gradle-sync state, generated Gradle problem reports, and the generated `changes.patchgit` file.
+- [x] Add environment-driven release signing configuration; incomplete signing environment configuration fails early. No signing key or secret is checked in.
+- [ ] Select a publisher-owned application ID to replace `com.example.dressup` before Play publication.
+- [ ] Run GitHub Actions on the pushed `main` commit and confirm the hosted runner succeeds; local Gradle verification does not substitute for the hosted CI result.
+
+- [x] Run Android unit tests after the audit remediation changes (**35 passed, 0 failed, 0 skipped** on 2026-12-07), including history URI and category-mask resampling regressions.
 - [x] Run the 16-test Python Colab/API/notebook suite (**16 passed** on 2026-12-05).
-- [x] Build and signature-verify the current debug APK after the source changes in this pass, including the clothes-mask correction (68,354,111 bytes; v2 signature verified).
-- [x] Install and run the current APK in the sandbox emulator; verify app startup and backend auto-connect, and scan Logcat for fatal crashes.
+- [x] Build and signature-verify the current debug APK after the audit remediation changes (about 66 MiB; v2 signature verified).
+- [x] Install and run the current APK in the Pixel 9 / Android 15 sandbox emulator; verify the full synthetic-photo local Try-On flow and app-specific logs.
 - [ ] Verify a complete hosted Leffa try-on on a real Colab GPU.
 - [ ] Pass the visual quality review and complete physical-device, API-level, memory, accessibility, and signed-release checks.
 
-**Release status: not production-ready.** Android/Python tests (31/16), debug APK packaging and v2 signature verification, previous emulator startup checks, and a one-off Hugging Face synthetic inference smoke test pass. The latest segmentation-mask correction has not yet been exercised in an attached emulator. Real Colab GPU inference, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, signed release validation, and credential-history cleanup remain open.
+**Release status: not production-ready.** Android/Python tests (35/16), debug APK packaging and v2 signature verification, and the full synthetic-photo local Try-On flow on Pixel 9 / Android 15 pass. The hosted GitHub Actions workflow has not yet run on this commit. Real Colab GPU inference, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, final app ID selection, signed release validation, third-party licensing, and credential-history cleanup remain open. The detailed finding-by-finding audit reconciliation is in [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md).

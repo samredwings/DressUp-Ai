@@ -14,6 +14,25 @@ The app is configured with `minSdk 26`, `targetSdk 36`, and `compileSdk 37`. The
 
 Open the project root in Android Studio and allow Gradle sync, or use the checked-in Gradle wrapper from a terminal.
 
+## Verification and CI
+
+Run the local Android test suite and build the debug APK with:
+
+```bash
+./gradlew --no-daemon testDebugUnitTest assembleDebug
+```
+
+GitHub Actions runs the same test/build command for pushes to `main`, pull requests targeting `main`, and manual workflow dispatch. The workflow uploads the debug APK as a short-lived build artifact. Dependabot checks the Gradle, npm, and GitHub Actions dependency definitions weekly.
+
+A passing debug build is not a release sign-off. Current `main` uses `applicationId = com.example.dressup`; choose the final publisher-owned application ID before publishing. The release variant is signed only when all four environment variables below are supplied to Gradle; no keystore or signing secret belongs in the repository:
+
+- `DRESSUP_RELEASE_STORE_FILE`
+- `DRESSUP_RELEASE_STORE_PASSWORD`
+- `DRESSUP_RELEASE_KEY_ALIAS`
+- `DRESSUP_RELEASE_KEY_PASSWORD`
+
+Set all four, or leave all four unset. A partial configuration intentionally fails Gradle configuration.
+
 ## Project structure
 
 - `app/` — Android application
@@ -30,6 +49,7 @@ Open the project root in Android Studio and allow Gradle sync, or use the checke
 - The Colab notebook is included at `server/DressUp_TryOn_Backend.ipynb`. It requires a CUDA runtime, a first-run Detectron2 build, roughly 8.2 GB of Leffa weights/assets, and an ngrok authtoken. The Kaggle notebook remains a separate integration and must be kept in sync independently.
 - Configure the Express API environment variables described in `server/SECURITY_DEPLOYMENT.md` before exposing it. Protected endpoints fail closed without `API_ACCESS_TOKEN`.
 - MediaPipe models are downloaded on demand into app storage. On-device AI is only selected when compatible hardware and both required models are available; failed downloads or initialization fall back to lightweight processing.
+- The lightweight local path is a geometric garment overlay preview, not photorealistic virtual try-on. Hosted AI is optional and off by default; enabling it uploads the two selected photos to the configured service, as disclosed in the Try-On dialog. Review generated quality and provider retention before using real personal images.
 - Colab Leffa DressCode supports upper-body, lower-body and dress conditioning. Lingerie and swimwear currently use the upper-body category mapping.
 
 ## COM3D2.UndressUtil

@@ -16,3 +16,8 @@ local.properties
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
+
+# IDE sync state and generated Gradle reports
+/.cg/
+**/build/reports/
+changes.patchgit

@@ -18,6 +18,7 @@ import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
@@ -261,6 +262,8 @@ class TryOnPipelineV3(
                 emit(TryOnState.Success(output.bitmap, uri, elapsed, output.backendUsed))
             }
 
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Pipeline error", e)
             emit(TryOnState.Error(
@@ -409,6 +412,8 @@ class TryOnPipelineV3(
                 imageEnhancer.enhanceTryOnResult(generated, personImage),
                 TryOnBackendLabels.hosted(backendName)
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.w(TAG, "Cloud generation failed, falling back to on-device", e)
             emit(TryOnState.Preprocessing("Cloud failed, switching to on-device", 0.25f))
@@ -565,7 +570,14 @@ class TryOnPipelineV3(
                 ?.orElse(null)
                 ?: return null
             val buffer = ByteBufferExtractor.extract(categoryMask).apply { rewind() }
-            ByteArray(buffer.remaining()).also(buffer::get)
+            val sourceBytes = ByteArray(buffer.remaining()).also(buffer::get)
+            resizeCategoryMaskNearestNeighbor(
+                source = sourceBytes,
+                sourceWidth = categoryMask.width,
+                sourceHeight = categoryMask.height,
+                targetWidth = bitmap.width,
+                targetHeight = bitmap.height
+            )
         } catch (e: LinkageError) {
             Log.w(TAG, "Segmentation unavailable on this ABI: ${e.message}")
             null
@@ -592,10 +604,14 @@ class TryOnPipelineV3(
      *   5 = others (accessories)
      */
     private fun createClothesMaskBitmap(maskBytes: ByteArray, width: Int, height: Int): Bitmap {
+        val pixelCount = width * height
+        require(maskBytes.size == pixelCount) {
+            "Clothes mask dimensions do not match the person image"
+        }
         val maskBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8)
-        val pixels = IntArray(width * height)
-        for (i in maskBytes.indices) {
-            val category = maskBytes[i].toInt()
+        val pixels = IntArray(pixelCount)
+        for (i in pixels.indices) {
+            val category = maskBytes[i].toInt() and 0xFF
             pixels[i] = clothesMaskAlphaPixel(category)
         }
         maskBitmap.setPixels(pixels, 0, width, 0, 0, width, height)

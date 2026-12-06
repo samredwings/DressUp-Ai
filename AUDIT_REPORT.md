@@ -1,5 +1,8 @@
 # DressUp AI — security audit, build fixes and upgrade scope
 
+> **Status update — 7 December 2026:** This report describes the older tree `1953867` and must be read as a historical snapshot, not as the current `main` verdict. Several reported build and picker defects were already corrected before the newer tree. The subsequent review and fixes are recorded in [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md), verified against `main` at `ad9245e` plus the remediation changes described there. Do not reapply this report's old code examples verbatim.
+
+
 **Initial audit:** 10 November 2026
 
 **Verification update:** 5 December 2026

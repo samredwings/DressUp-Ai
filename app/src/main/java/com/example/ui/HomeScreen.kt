@@ -58,7 +58,7 @@ fun HomeScreen(
     wardrobeCount: Int,
     recentHistory: List<TryOnHistoryEntity>,
     onConnectGpu: () -> Unit,
-    onTryOn: (Bitmap, Bitmap, GarmentCategory, Boolean) -> Unit,
+    onTryOn: (Bitmap, Bitmap, String, String, GarmentCategory, Boolean) -> Unit,
     onWardrobe: () -> Unit,
     onHistory: () -> Unit,
     onCategorySelected: (String) -> Unit,
@@ -219,8 +219,17 @@ fun HomeScreen(
                     onRetry = {
                         val person = selectedPersonImage
                         val garment = selectedGarmentImage
-                        if (person != null && garment != null) {
-                            onTryOn(person, garment, selectedTryOnCategory, useHostedTryOn)
+                        val personUri = selectedPersonUri
+                        val garmentUri = selectedGarmentUri
+                        if (person != null && garment != null && personUri != null && garmentUri != null) {
+                            onTryOn(
+                                person,
+                                garment,
+                                personUri.toString(),
+                                garmentUri.toString(),
+                                selectedTryOnCategory,
+                                useHostedTryOn
+                            )
                         } else {
                             onResetTryOn()
                         }
@@ -322,13 +331,27 @@ fun HomeScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = selectedPersonImage != null && selectedGarmentImage != null,
+                    enabled = selectedPersonImage != null && selectedGarmentImage != null &&
+                        selectedPersonUri != null && selectedGarmentUri != null,
                     onClick = {
                         val person = selectedPersonImage
                         val garment = selectedGarmentImage
                         if (person != null && garment != null) {
                             showTryOnDialog = false
-                            onTryOn(person, garment, selectedTryOnCategory, useHostedTryOn)
+                            val personUri = selectedPersonUri
+                            val garmentUri = selectedGarmentUri
+                            if (personUri != null && garmentUri != null) {
+                                onTryOn(
+                                    person,
+                                    garment,
+                                    personUri.toString(),
+                                    garmentUri.toString(),
+                                    selectedTryOnCategory,
+                                    useHostedTryOn
+                                )
+                            } else {
+                                onResetTryOn()
+                            }
                         }
                     }
                 ) { Text("Change attire") }
@@ -516,7 +539,6 @@ private fun FeaturedOutfitsSection() {
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
-            TextButton(onClick = {}) { Text("See All") }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(featuredOutfits) { outfit ->
@@ -529,9 +551,7 @@ private fun FeaturedOutfitsSection() {
 @Composable
 private fun OutfitCard(outfit: OutfitItem) {
     Card(
-        modifier = Modifier
-            .width(160.dp)
-            .clickable { },
+        modifier = Modifier.width(160.dp),
         shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
@@ -624,20 +644,11 @@ private fun QuickActionsGrid(
             QuickActionCard(
                 icon = Icons.Default.Memory,
                 label = "Free GPU",
-                sublabel = "Connect",
+                sublabel = "Connect a hosted backend",
                 color = Color(0xFFE8F5E9),
                 iconColor = Color(0xFF388E3C),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = onConnectGpu
-            )
-            QuickActionCard(
-                icon = Icons.Default.CloudDownload,
-                label = "Models",
-                sublabel = "2 available",
-                color = Color(0xFFFFF3E0),
-                iconColor = Color(0xFFF57C00),
-                modifier = Modifier.weight(1f),
-                onClick = {}
             )
         }
     }
@@ -799,7 +810,7 @@ private fun HowItWorksSection() {
         val steps = listOf(
             Triple("1", "Upload Photo", "Take or select your photo"),
             Triple("2", "Choose Outfit", "Pick from wardrobe or upload"),
-            Triple("3", "AI Magic", "Free GPU generates realistic result"),
+            Triple("3", "AI Try-On", "Local preview or optional connected hosted AI"),
         )
         steps.forEach { (num, title, desc) ->
             Row(

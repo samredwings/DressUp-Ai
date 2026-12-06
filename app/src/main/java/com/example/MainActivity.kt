@@ -68,10 +68,12 @@ class MainActivity : ComponentActivity() {
                             onConnectGpu = {
                                 navController.navigate("unified-gpu")
                             },
-                            onTryOn = { personImage, garmentImage, category, preferCloud ->
+                            onTryOn = { personImage, garmentImage, personUri, garmentUri, category, preferCloud ->
                                 viewModel.startTryOn(
                                     personImage,
                                     garmentImage,
+                                    personUri,
+                                    garmentUri,
                                     category,
                                     preferCloud = preferCloud
                                 )

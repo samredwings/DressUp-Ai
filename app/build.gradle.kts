@@ -6,7 +6,20 @@ plugins {
     alias(libs.plugins.hilt.android.plugin)
 }
 
-
+val releaseSigningEnvironment = listOf(
+    "DRESSUP_RELEASE_STORE_FILE",
+    "DRESSUP_RELEASE_STORE_PASSWORD",
+    "DRESSUP_RELEASE_KEY_ALIAS",
+    "DRESSUP_RELEASE_KEY_PASSWORD"
+).associateWith { providers.environmentVariable(it).orNull }
+val releaseSigningConfigured = releaseSigningEnvironment.values.all { !it.isNullOrBlank() }
+val releaseSigningPartiallyConfigured = releaseSigningEnvironment.values.any { !it.isNullOrBlank() } &&
+    !releaseSigningConfigured
+if (releaseSigningPartiallyConfigured) {
+    throw GradleException(
+        "Set all four DRESSUP_RELEASE_* signing environment variables, or leave all four unset."
+    )
+}
 
 android {
     namespace = "com.example.dressup"
@@ -25,8 +38,22 @@ android {
         buildConfigField("String", "PAIRING_SERVER", "\"https://dressup-pairing.deno.dev\"")
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(releaseSigningEnvironment.getValue("DRESSUP_RELEASE_STORE_FILE")!!)
+                storePassword = releaseSigningEnvironment.getValue("DRESSUP_RELEASE_STORE_PASSWORD")
+                keyAlias = releaseSigningEnvironment.getValue("DRESSUP_RELEASE_KEY_ALIAS")
+                keyPassword = releaseSigningEnvironment.getValue("DRESSUP_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
