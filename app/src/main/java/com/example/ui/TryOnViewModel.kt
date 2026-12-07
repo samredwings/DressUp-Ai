@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.createTryOnHistoryEntity
+import com.example.data.createWardrobeItemEntity
 import com.example.data.GarmentCategory
 import com.example.data.TryOnHistoryDao
 import com.example.data.WardrobeDao
@@ -130,11 +131,7 @@ class TryOnViewModel @Inject constructor(
 
     fun addToWardrobe(name: String, category: String, uri: String) {
         viewModelScope.launch {
-            val item = WardrobeItemEntity(
-                name = name,
-                category = category,
-                localUri = uri
-            )
+            val item = createWardrobeItemEntity(name, category, uri)
             wardrobeDao.insertItem(item)
         }
     }
