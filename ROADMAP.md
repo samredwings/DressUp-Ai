@@ -1,6 +1,6 @@
 # DressUp-AI Roadmap and Remediation Status
 
-**Status date:** 2026-12-07
+**Status date:** 2026-12-08
 **Repository:** `samredwings/DressUp-Ai`
 **Default branch:** `main`
 
@@ -10,7 +10,7 @@ This document records the current implementation status after verification again
 
 - Android Gradle unit tests pass using the checked-in wrapper (Gradle 9.6.1): **35 tests, 0 failures, 0 errors, 0 skipped** on 2026-12-07.
 - The Python Colab backend suite has **16 passing tests** on 2026-12-05, including notebook syntax, preprocessing, authentication, and API contract tests.
-- The MediaPipe segmentation download uses the clothes-capable multiclass model, a bounded 24 MiB download, and SHA-256 verification.
+- MediaPipe Tasks Vision is pinned to `0.10.26`, which includes Android 16 KB page-size support; the app keeps `minSdk 26`. The MediaPipe segmentation download uses the clothes-capable multiclass model, a bounded 24 MiB download, and SHA-256 verification.
 - Downloaded MediaPipe models are loaded from app storage; the device profiler requires both appropriate hardware and the required model files before recommending the on-device AI mode.
 - Hosted backends are explicitly routed. Unsupported Lightning AI, Modal, and RunPod entries are marked coming soon and cannot be selected.
 - Lingerie and swimwear categories are present in the app. The current Leffa DressCode model has no separate labels for them, so those categories map to its supported `upper_body` input.
@@ -45,6 +45,7 @@ This document records the current implementation status after verification again
 - [x] Add explicit lingerie and swimwear categories and local region handling.
 - [x] Add an optional Colab Leffa DressCode garment-conditioned backend. It passes both the person and garment images with a supported category; it does not use text-only inpainting or a synthetic overlay as a fallback.
 - [ ] Run the notebook on a real Colab CUDA GPU and verify model initialization, tunnel registration, and a full end-to-end try-on request. This has not been tested in the Android sandbox.
+- [x] Upgrade MediaPipe Tasks Vision from `0.10.14` to `0.10.26` without changing `minSdk 26`; verify every packaged native library ELF `PT_LOAD` segment is aligned to at least 16 KB and the APK ZIP entries pass `zipalign -P 16`.
 - [x] Fix the on-device SelfieMulticlass clothing-mask alpha encoding: category 4 now writes an opaque ARGB alpha pixel instead of the blue-channel value 255, which could leave the ALPHA_8 mask transparent. Added regression tests for clothing and non-clothing categories.
 - [x] Resize the categorical segmentation map to the person-photo dimensions with nearest-neighbour sampling and validate the source buffer size before bitmap conversion. Added regression coverage for resampling and invalid dimensions.
 - [ ] Improve the lightweight local rectangular garment preview; it is not a photorealistic virtual try-on engine.
@@ -103,12 +104,13 @@ Both commands should return no matches. GitHub may also retain cached views or p
 
 ## Priority 7 — Release acceptance
 
-- [x] Add a GitHub Actions Android workflow for unit tests and debug APK packaging on `main` pushes, pull requests, and manual dispatch. The first hosted run exposed an obsolete `sdkmanager tools` default; CI now installs only `platform-tools` before installing API 37 explicitly, and the rerun is pending.
+- [x] Add a GitHub Actions Android workflow for unit tests and debug APK packaging on `main` pushes, pull requests, and manual dispatch. The initial `sdkmanager tools` failure was fixed; hosted run #9 on commit `8ba4ecf` completed successfully and uploaded the debug APK.
+- [x] Add a CI guard that checks APK ZIP alignment and every packaged native library ELF `PT_LOAD` segment for 16 KB alignment.
 - [x] Add weekly Dependabot checks for Gradle, npm, and GitHub Actions definitions.
 - [x] Ignore and untrack IDE Gradle-sync state, generated Gradle problem reports, and the generated `changes.patchgit` file.
 - [x] Add environment-driven release signing configuration; incomplete signing environment configuration fails early. No signing key or secret is checked in.
 - [ ] Select a publisher-owned application ID to replace `com.example.dressup` before Play publication.
-- [ ] Confirm the GitHub Actions rerun succeeds on `main`; the first run failed before Gradle because the SDK setup action requested the retired `tools` package.
+- [x] Confirm the GitHub Actions rerun succeeds on `main`: run #9 completed successfully, including `testDebugUnitTest` and `assembleDebug`.
 
 - [x] Run Android unit tests after the audit remediation changes (**35 passed, 0 failed, 0 skipped** on 2026-12-07), including history URI and category-mask resampling regressions.
 - [x] Run the 16-test Python Colab/API/notebook suite (**16 passed** on 2026-12-05).
@@ -117,4 +119,4 @@ Both commands should return no matches. GitHub may also retain cached views or p
 - [ ] Verify a complete hosted Leffa try-on on a real Colab GPU.
 - [ ] Pass the visual quality review and complete physical-device, API-level, memory, accessibility, and signed-release checks.
 
-**Release status: not production-ready.** Android/Python tests (35/16), debug APK packaging and v2 signature verification, and the full synthetic-photo local Try-On flow on Pixel 9 / Android 15 pass. The hosted GitHub Actions workflow has not yet run on this commit. Real Colab GPU inference, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, final app ID selection, signed release validation, third-party licensing, and credential-history cleanup remain open. The detailed finding-by-finding audit reconciliation is in [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md).
+**Release status: not production-ready.** Android/Python tests (35/16), debug APK packaging and v2 signature verification, the full synthetic-photo local Try-On flow on Pixel 9 / Android 15, and hosted GitHub Actions run #9 on commit `8ba4ecf` pass. MediaPipe `0.10.26` is verified with 16 KB ELF and APK ZIP alignment locally; a 16 KB-page Android runtime device test remains open. Real Colab GPU inference, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, final app ID selection, signed release validation, third-party licensing, and credential-history cleanup remain open. The detailed finding-by-finding audit reconciliation is in [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md).
