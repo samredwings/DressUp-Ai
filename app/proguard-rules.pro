@@ -61,3 +61,10 @@
 # --- General ---
 -keep class com.example.** { *; }
 -keepclassmembers class com.example.** { *; }
+
+# MediaPipe Tasks Vision references optional profiling/template APIs and an
+# annotation-only AutoValue extension that are not packaged by the Tasks AAR.
+# The app does not call the graph-profiler/template APIs.
+-dontwarn com.google.auto.value.extension.memoized.Memoized
+-dontwarn com.google.mediapipe.proto.CalculatorProfileProto$CalculatorProfile
+-dontwarn com.google.mediapipe.proto.GraphTemplateProto$CalculatorGraphTemplate
