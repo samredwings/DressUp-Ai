@@ -40,11 +40,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests and assemble debug APK
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: Run unit tests, lint, and debug/release builds
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug lintRelease assembleDebug assembleRelease
 
       - name: Verify 16 KB native library alignment
-        run: python3 scripts/verify_16kb_native_alignment.py app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          python3 scripts/verify_16kb_native_alignment.py app/build/outputs/apk/debug/app-debug.apk
+          python3 scripts/verify_16kb_native_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
