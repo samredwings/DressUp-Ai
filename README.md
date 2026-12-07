@@ -53,6 +53,7 @@ Set all four, or leave all four unset. A partial configuration intentionally fai
 - Configure the Express API environment variables described in `server/SECURITY_DEPLOYMENT.md` before exposing it. Protected endpoints fail closed without `API_ACCESS_TOKEN`.
 - MediaPipe models are downloaded on demand into app storage. On-device AI is only selected when compatible hardware and both required models are available; failed downloads or initialization fall back to lightweight processing.
 - The lightweight local path is a geometric garment overlay preview, not photorealistic virtual try-on. Hosted AI is optional and off by default; enabling it uploads the two selected photos to the configured service, as disclosed in the Try-On dialog. Review generated quality and provider retention before using real personal images.
+- Successful try-on results can be saved to the Room-backed My Wardrobe list; the original selected garment content URI is retained.
 - Colab Leffa DressCode supports upper-body, lower-body and dress conditioning. Lingerie and swimwear currently use the upper-body category mapping.
 
 ## COM3D2.UndressUtil
