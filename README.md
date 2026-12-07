@@ -16,13 +16,16 @@ Open the project root in Android Studio and allow Gradle sync, or use the checke
 
 ## Verification and CI
 
-Run the local Android test suite and build the debug APK with:
+Run the Android and backend regression suites, JavaScript syntax checks, and build the debug APK with:
 
 ```bash
+python -m pip install -r server/test-requirements.txt
+PYTHONPATH=server python -m unittest discover -s server/tests -v
+node --check server/index.js && node --check server/pairing_server.js
 ./gradlew --no-daemon testDebugUnitTest assembleDebug
 ```
 
-GitHub Actions runs the same test/build command for pushes to `main`, pull requests targeting `main`, and manual workflow dispatch. The workflow uploads the debug APK as a short-lived build artifact. Dependabot checks the Gradle, npm, and GitHub Actions dependency definitions weekly.
+GitHub Actions runs the backend tests, JavaScript syntax checks, Android unit tests, and debug APK build for pushes to `main`, pull requests targeting `main`, and manual workflow dispatch. The workflow uploads the debug APK as a short-lived build artifact. Dependabot checks the Gradle, npm, and GitHub Actions dependency definitions weekly.
 
 A passing debug build is not a release sign-off. Current `main` uses `applicationId = com.example.dressup`; choose the final publisher-owned application ID before publishing. The release variant is signed only when all four environment variables below are supplied to Gradle; no keystore or signing secret belongs in the repository:
 
