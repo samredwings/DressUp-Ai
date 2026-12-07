@@ -479,13 +479,13 @@ private fun HeroBanner(onTryOn: () -> Unit) {
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                "AI Virtual Try-On",
+                "Virtual Try-On Preview",
                 color = Color.White,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "See clothes on you instantly",
+                "Preview garment placement on your photo",
                 color = Color.White.copy(alpha = 0.9f),
                 fontSize = 16.sp
             )
