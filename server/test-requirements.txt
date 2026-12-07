@@ -1,0 +1,2 @@
+# Dependencies required to execute the Colab API unit tests locally and in CI.
+Flask>=3.1,<4
