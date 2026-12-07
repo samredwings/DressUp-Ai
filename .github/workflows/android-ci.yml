@@ -43,6 +43,9 @@ jobs:
       - name: Run unit tests and assemble debug APK
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
 
+      - name: Verify 16 KB native library alignment
+        run: python3 scripts/verify_16kb_native_alignment.py app/build/outputs/apk/debug/app-debug.apk
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
