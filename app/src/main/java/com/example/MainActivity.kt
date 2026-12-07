@@ -81,6 +81,9 @@ class MainActivity : ComponentActivity() {
                             onWardrobe = {
                                 navController.navigate("wardrobe")
                             },
+                            onSaveGarmentToWardrobe = { name, category, uri ->
+                                viewModel.addToWardrobe(name, category, uri)
+                            },
                             onHistory = {
                                 navController.navigate("history")
                             },
