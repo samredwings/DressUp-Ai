@@ -1,6 +1,6 @@
 # DressUp-AI audit remediation
 
-**Review date:** 7 December 2026
+**Review date:** 8 December 2026
 **Repository:** `samredwings/DressUp-Ai`
 **Audit snapshot:** `DRS-AUD-01`, source tree prefix `1953867`
 **Reviewed base:** `ad9245efb4542fc3b76c83cda85d307219f505df`
@@ -27,7 +27,7 @@ The app is **not production-ready**. The local engine is explicitly a lightweigh
 | F-06 — backend labels are misleading | **Already resolved before this pass** | Current `TryOnBackendLabels` distinguishes hosted providers, local preview, on-device preview, and local fallback. |
 | F-07 — empty person/garment source URIs in history | **Fixed in this pass** | Selected content URIs now flow from `HomeScreen` through `MainActivity` and `TryOnViewModel`. A validated history-record factory stores person, garment, and result URIs. Two unit tests cover complete and invalid records. The emulator's Room row was queried and contained both non-empty content URIs. |
 | F-08 — inert cards and false model availability | **Fixed in this pass** | Removed the non-functional “See All” button, removed click semantics from static outfit cards, removed the unsupported “2 available” model control, and corrected the local/hosted processing description. |
-| G-01 — no CI | **Implemented in this pass** | Added `.github/workflows/android-ci.yml` to run unit tests and `assembleDebug` for `main` pushes, PRs targeting `main`, and manual dispatch. The hosted workflow has not yet run on this commit. |
+| G-01 — no CI | **Implemented and hosted successfully** | Added `.github/workflows/android-ci.yml`; run #9 on commit `8ba4ecf` completed successfully, ran `testDebugUnitTest assembleDebug`, and uploaded the debug APK. |
 | G-02 — release signing and `com.example` application ID | **Partially addressed; release gate remains** | Added environment-based release signing configuration. It requires all four `DRESSUP_RELEASE_*` variables or none. No signing key is committed. The current application ID remains `com.example.dressup`; the publisher must choose its permanent ID before publication. |
 | G-03 — kapt / RenderScript / Gradle migration | **Partially stale; migration debt remains** | The current `ImageEnhancer` has no `android.renderscript` imports or `ScriptIntrinsic*` references. The build still emits AGP 9.3.1 legacy DSL/variant API and Kotlin Android plugin deprecation warnings. Migration should be a separately tested change, not bundled into this repair. |
 | G-04 — generated IDE/build artifacts tracked | **Fixed in this pass** | Untracked `.cg/gradle-sync`, generated `build/reports`, and `changes.patchgit`; added ignore rules. |
@@ -39,7 +39,9 @@ The app is **not production-ready**. The local engine is explicitly a lightweigh
 
 - The ViewModel rethrows coroutine cancellation and logs a non-cancellation history persistence exception without converting a successful generation into an app crash.
 - The pipeline rethrows cancellation rather than reporting it as a failed generation or starting a cloud-to-local fallback after cancellation.
-- The first hosted CI attempt exposed an obsolete `sdkmanager tools` default in `setup-android@v3`; the workflow was amended to install only `platform-tools` before the explicit API 37 install step.
+- The first hosted CI attempt exposed an obsolete `sdkmanager tools` default in `setup-android@v3`; the workflow was amended to install only `platform-tools` before the explicit API 37 install step. Hosted run #9 then passed.
+- Android lint identified that MediaPipe `0.10.14` ships a native JNI library with 4 KB ELF segment alignment. MediaPipe `0.10.26` adds 16 KB support and retains compatibility with the app’s minSdk 26. The app now pins `0.10.26`; all nine packaged `.so` files were inspected and all `PT_LOAD` segments report `0x4000` or greater.
+- Added `scripts/verify_16kb_native_alignment.py` to check both APK ZIP alignment (`zipalign -P 16`) and ELF segment alignment for every native library in CI.
 - The local categorical mask uses nearest-neighbour resampling; bilinear interpolation is deliberately avoided because it would invent category IDs between segmentation classes.
 
 ## Verification performed on 7 December 2026 (Asia/Dhaka)
@@ -55,7 +57,9 @@ The app is **not production-ready**. The local engine is explicitly a lightweigh
 | Document picker and local Try-On | Selected separate synthetic person and garment images; result displayed in the Before/After dialog in about 498 ms |
 | History persistence | Room row confirmed non-empty person URI, garment URI, result URI, category, and `local-overlay-preview` backend label |
 | App-specific fatal crash log | No app-specific `FATAL EXCEPTION` observed during this run |
-| GitHub Actions hosted workflow | First push run reached Android SDK setup but failed because `setup-android@v3` attempted to install the retired SDK package `tools`. The workflow now requests only `platform-tools` and installs API 37 separately; rerun status is pending. |
+| GitHub Actions hosted workflow | **Run #9 passed** on commit `8ba4ecf`; Android SDK setup, API 37 install, Gradle setup, `testDebugUnitTest`, `assembleDebug`, and APK upload all completed successfully. |
+| MediaPipe native 16 KB support | Upgraded to `0.10.26`; all nine packaged `.so` files have ELF `PT_LOAD` alignment `0x4000` or greater, and `zipalign -c -P 16` passed. A physical 16 KB-page device test remains open. |
+| Android lint | `lintDebug` completes successfully; remaining warnings include AGP legacy variant APIs, KAPT migration, unused resources, and advisory dependency updates. |
 | Real-person visual quality / hosted GPU inference | Not validated by this test |
 
 The emulator flow used neutral synthetic fixtures. The generated result screen labelled the engine `local-overlay-preview` and explicitly explained that it is a simple overlay, not photorealistic replacement. A system `droid.bluetooth` SIGABRT was observed in device logs during boot; it was outside the `com.example.dressup` process and did not prevent the app from staying in the foreground.
@@ -64,7 +68,7 @@ The emulator flow used neutral synthetic fixtures. The generated result screen l
 
 1. Select and reserve the final publisher-owned Android `applicationId`; changing it will create a new package identity.
 2. Provide a protected release keystore and the four `DRESSUP_RELEASE_*` environment variables, then build and verify a signed release APK/AAB.
-3. Run the new GitHub Actions workflow on the pushed `main` commit and inspect its hosted result.
+3. Run the 16 KB-page Android runtime test on a device/emulator configured with 16 KB memory pages; CI now guards native ELF and APK ZIP alignment.
 4. Validate the optional hosted Leffa pipeline on a real Colab CUDA runtime, including model initialization, tunnel pairing, upload/download, timeouts, cleanup, and sustained availability.
 5. Complete visual review using representative consented photos, poses, skin tones, and garment types. Do not market the local overlay as photorealistic AI.
 6. Test physical devices and supported API levels, low-memory conditions, rotation, URI permission retention, and accessibility.
@@ -73,4 +77,4 @@ The emulator flow used neutral synthetic fixtures. The generated result screen l
 
 ## Current release verdict
 
-**Debug build and synthetic emulator workflow: verified. Production/release: not ready.** The most important code findings from the supplied HTML audit that remained true—blank history source URIs, mask dimension mismatch, and misleading/inert UI affordances—have been fixed and regression-tested. The remaining unchecked items require publisher decisions, external infrastructure, licensing review, or broader quality validation.
+**Debug build, synthetic emulator workflow, hosted CI, and static 16 KB native alignment: verified. Production/release: not ready.** The most important code findings from the supplied HTML audit that remained true—blank history source URIs, mask dimension mismatch, and misleading/inert UI affordances—have been fixed and regression-tested. The remaining unchecked items require publisher decisions, external infrastructure, licensing review, or broader quality validation.
