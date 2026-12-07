@@ -62,6 +62,7 @@ The app is **not production-ready**. The local engine is explicitly a lightweigh
 | MediaPipe native 16 KB support | Upgraded to `0.10.26`; all nine packaged `.so` files have ELF `PT_LOAD` alignment `0x4000` or greater, and `zipalign -c -P 16` passed. A physical 16 KB-page device test remains open. |
 | Android lint | `lintDebug` completes successfully; remaining warnings include AGP legacy variant APIs, KAPT migration, unused resources, and advisory dependency updates. |
 | Minified release build | `assembleRelease` and `lintRelease` pass after targeted MediaPipe R8 missing-class rules. The output is unsigned and is not a publishable release. |
+| Minified release runtime smoke test | The unsigned release APK was signed with the local debug key only for testing, installed and launched on Pixel 9 / Android 15 (4 KB page-size device); the app process remained alive and no app-specific fatal exception appeared. This is not a production signature or a 16 KB runtime test. |
 | Real-person visual quality / hosted GPU inference | Not validated by this test |
 
 The emulator flow used neutral synthetic fixtures. The generated result screen labelled the engine `local-overlay-preview` and explicitly explained that it is a simple overlay, not photorealistic replacement. A system `droid.bluetooth` SIGABRT was observed in device logs during boot; it was outside the `com.example.dressup` process and did not prevent the app from staying in the foreground.
@@ -79,4 +80,4 @@ The emulator flow used neutral synthetic fixtures. The generated result screen l
 
 ## Current release verdict
 
-**Debug build, synthetic emulator workflow, hosted CI, static 16 KB native alignment, and minified unsigned release build: verified. Production/release: not ready.** The most important code findings from the supplied HTML audit that remained true—blank history source URIs, mask dimension mismatch, and misleading/inert UI affordances—have been fixed and regression-tested. The remaining unchecked items require publisher decisions, external infrastructure, licensing review, or broader quality validation.
+**Debug build, synthetic emulator workflow, hosted CI run #9, static 16 KB native alignment, minified unsigned release build, and Android 15 release smoke test: verified. Production/release: not ready.** The most important code findings from the supplied HTML audit that remained true—blank history source URIs, mask dimension mismatch, and misleading/inert UI affordances—have been fixed and regression-tested. The remaining unchecked items require publisher decisions, external infrastructure, licensing review, or broader quality validation.
