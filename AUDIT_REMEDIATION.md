@@ -40,6 +40,7 @@ The app is **not production-ready**. The local engine is explicitly a lightweigh
 - The ViewModel rethrows coroutine cancellation and logs a non-cancellation history persistence exception without converting a successful generation into an app crash.
 - The pipeline rethrows cancellation rather than reporting it as a failed generation or starting a cloud-to-local fallback after cancellation.
 - The first hosted CI attempt exposed an obsolete `sdkmanager tools` default in `setup-android@v3`; the workflow was amended to install only `platform-tools` before the explicit API 37 install step. Hosted run #9 then passed.
+- The first minified release build exposed three optional MediaPipe references missing from the published AAR (`Memoized`, `CalculatorProfileProto`, and `GraphTemplateProto`). Added narrowly scoped `-dontwarn` rules for those unused optional APIs; `assembleRelease` and `lintRelease` now pass. The release output is unsigned because production signing credentials and publisher identity have not been supplied.
 - Android lint identified that MediaPipe `0.10.14` ships a native JNI library with 4 KB ELF segment alignment. MediaPipe `0.10.26` adds 16 KB support and retains compatibility with the app’s minSdk 26. The app now pins `0.10.26`; all nine packaged `.so` files were inspected and all `PT_LOAD` segments report `0x4000` or greater.
 - Added `scripts/verify_16kb_native_alignment.py` to check both APK ZIP alignment (`zipalign -P 16`) and ELF segment alignment for every native library in CI.
 - The local categorical mask uses nearest-neighbour resampling; bilinear interpolation is deliberately avoided because it would invent category IDs between segmentation classes.
@@ -60,6 +61,7 @@ The app is **not production-ready**. The local engine is explicitly a lightweigh
 | GitHub Actions hosted workflow | **Run #9 passed** on commit `8ba4ecf`; Android SDK setup, API 37 install, Gradle setup, `testDebugUnitTest`, `assembleDebug`, and APK upload all completed successfully. |
 | MediaPipe native 16 KB support | Upgraded to `0.10.26`; all nine packaged `.so` files have ELF `PT_LOAD` alignment `0x4000` or greater, and `zipalign -c -P 16` passed. A physical 16 KB-page device test remains open. |
 | Android lint | `lintDebug` completes successfully; remaining warnings include AGP legacy variant APIs, KAPT migration, unused resources, and advisory dependency updates. |
+| Minified release build | `assembleRelease` and `lintRelease` pass after targeted MediaPipe R8 missing-class rules. The output is unsigned and is not a publishable release. |
 | Real-person visual quality / hosted GPU inference | Not validated by this test |
 
 The emulator flow used neutral synthetic fixtures. The generated result screen labelled the engine `local-overlay-preview` and explicitly explained that it is a simple overlay, not photorealistic replacement. A system `droid.bluetooth` SIGABRT was observed in device logs during boot; it was outside the `com.example.dressup` process and did not prevent the app from staying in the foreground.
@@ -77,4 +79,4 @@ The emulator flow used neutral synthetic fixtures. The generated result screen l
 
 ## Current release verdict
 
-**Debug build, synthetic emulator workflow, hosted CI, and static 16 KB native alignment: verified. Production/release: not ready.** The most important code findings from the supplied HTML audit that remained true—blank history source URIs, mask dimension mismatch, and misleading/inert UI affordances—have been fixed and regression-tested. The remaining unchecked items require publisher decisions, external infrastructure, licensing review, or broader quality validation.
+**Debug build, synthetic emulator workflow, hosted CI, static 16 KB native alignment, and minified unsigned release build: verified. Production/release: not ready.** The most important code findings from the supplied HTML audit that remained true—blank history source URIs, mask dimension mismatch, and misleading/inert UI affordances—have been fixed and regression-tested. The remaining unchecked items require publisher decisions, external infrastructure, licensing review, or broader quality validation.
