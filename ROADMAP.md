@@ -25,6 +25,7 @@ This document records the current implementation status after verification again
 - [x] Produce the debug APK after the source changes in this remediation pass; verify its v2 signature and package metadata.
 - [x] Install and launch the updated APK in the Pixel 9 / Android 15 sandbox emulator; verify the home screen and GPU connection screen, and check app-specific Logcat for fatal app crashes.
 - [x] Verify the complete document-picker → Try-On → before/after dialog flow and confirm a history row persists non-empty person, garment, and result URIs.
+- [x] Build and lint the minified unsigned release variant; targeted MediaPipe R8 rules resolve missing optional profiling/annotation references. A production-signed release remains blocked on publisher keystore and package identity.
 - [ ] Verify a signed release build and installation on physical Android devices.
 
 ## Priority 2 — Image selection, privacy, and result review
@@ -106,6 +107,7 @@ Both commands should return no matches. GitHub may also retain cached views or p
 
 - [x] Add a GitHub Actions Android workflow for unit tests and debug APK packaging on `main` pushes, pull requests, and manual dispatch. The initial `sdkmanager tools` failure was fixed; hosted run #9 on commit `8ba4ecf` completed successfully and uploaded the debug APK.
 - [x] Add a CI guard that checks APK ZIP alignment and every packaged native library ELF `PT_LOAD` segment for 16 KB alignment.
+- [x] Extend CI to run debug and minified release builds plus debug/release lint, then check 16 KB ZIP/ELF alignment on both APKs.
 - [x] Add weekly Dependabot checks for Gradle, npm, and GitHub Actions definitions.
 - [x] Ignore and untrack IDE Gradle-sync state, generated Gradle problem reports, and the generated `changes.patchgit` file.
 - [x] Add environment-driven release signing configuration; incomplete signing environment configuration fails early. No signing key or secret is checked in.
@@ -119,4 +121,4 @@ Both commands should return no matches. GitHub may also retain cached views or p
 - [ ] Verify a complete hosted Leffa try-on on a real Colab GPU.
 - [ ] Pass the visual quality review and complete physical-device, API-level, memory, accessibility, and signed-release checks.
 
-**Release status: not production-ready.** Android/Python tests (35/16), debug APK packaging and v2 signature verification, the full synthetic-photo local Try-On flow on Pixel 9 / Android 15, and hosted GitHub Actions run #9 on commit `8ba4ecf` pass. MediaPipe `0.10.26` is verified with 16 KB ELF and APK ZIP alignment locally; a 16 KB-page Android runtime device test remains open. Real Colab GPU inference, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, final app ID selection, signed release validation, third-party licensing, and credential-history cleanup remain open. The detailed finding-by-finding audit reconciliation is in [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md).
+**Release status: not production-ready.** Android/Python tests (35/16), debug APK packaging and v2 signature verification, the full synthetic-photo local Try-On flow on Pixel 9 / Android 15, and hosted GitHub Actions run #9 on commit `8ba4ecf` pass. MediaPipe `0.10.26` is verified with 16 KB ELF and APK ZIP alignment locally; a 16 KB-page Android runtime device test remains open. The minified unsigned release APK also builds and passes the same 16 KB checks; it is not production-signed. Real Colab GPU inference, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, final app ID selection, signed release validation, third-party licensing, and credential-history cleanup remain open. The detailed finding-by-finding audit reconciliation is in [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md).
