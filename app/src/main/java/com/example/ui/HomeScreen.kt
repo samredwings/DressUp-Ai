@@ -60,6 +60,7 @@ fun HomeScreen(
     onConnectGpu: () -> Unit,
     onTryOn: (Bitmap, Bitmap, String, String, GarmentCategory, Boolean) -> Unit,
     onWardrobe: () -> Unit,
+    onSaveGarmentToWardrobe: (String, String, String) -> Unit,
     onHistory: () -> Unit,
     onCategorySelected: (String) -> Unit,
     onResetTryOn: () -> Unit
@@ -68,6 +69,7 @@ fun HomeScreen(
     var selectedCategory by remember { mutableStateOf(uiState.selectedCategory) }
     var showTryOnDialog by remember { mutableStateOf(false) }
     var showResultDialog by remember { mutableStateOf(false) }
+    var savedToWardrobe by rememberSaveable { mutableStateOf(false) }
     var selectedTryOnCategory by remember { mutableStateOf(GarmentCategory.DRESS) }
     var useHostedTryOn by rememberSaveable { mutableStateOf(false) }
     var showGarmentCategoryMenu by remember { mutableStateOf(false) }
@@ -112,7 +114,10 @@ fun HomeScreen(
     }
 
     LaunchedEffect(tryOnState) {
-        if (tryOnState is TryOnState.Success) showResultDialog = true
+        if (tryOnState is TryOnState.Success) {
+            savedToWardrobe = false
+            showResultDialog = true
+        }
     }
 
     Scaffold(
@@ -410,10 +415,24 @@ fun HomeScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    showResultDialog = false
-                    onResetTryOn()
-                }) { Text("Done") }
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(
+                        enabled = !savedToWardrobe && selectedGarmentUri != null,
+                        onClick = {
+                            val garmentUri = selectedGarmentUri ?: return@TextButton
+                            val category = selectedTryOnCategory.name.lowercase()
+                            val displayName = "${category.replaceFirstChar { it.uppercase() }} garment"
+                            onSaveGarmentToWardrobe(displayName, category, garmentUri.toString())
+                            savedToWardrobe = true
+                        }
+                    ) {
+                        Text(if (savedToWardrobe) "Saved to wardrobe" else "Save garment to wardrobe")
+                    }
+                    TextButton(onClick = {
+                        showResultDialog = false
+                        onResetTryOn()
+                    }) { Text("Done") }
+                }
             }
         )
     }
