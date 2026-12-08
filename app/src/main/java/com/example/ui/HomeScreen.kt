@@ -243,7 +243,28 @@ fun HomeScreen(
                         } else {
                             onResetTryOn()
                         }
-                    }
+                    },
+                    onUseLocalPreview = if (useHostedTryOn) {
+                        {
+                            val person = selectedPersonImage
+                            val garment = selectedGarmentImage
+                            val personUri = selectedPersonUri
+                            val garmentUri = selectedGarmentUri
+                            if (person != null && garment != null && personUri != null && garmentUri != null) {
+                                useHostedTryOn = false
+                                onTryOn(
+                                    person,
+                                    garment,
+                                    personUri.toString(),
+                                    garmentUri.toString(),
+                                    selectedTryOnCategory,
+                                    false
+                                )
+                            } else {
+                                onResetTryOn()
+                            }
+                        }
+                    } else null
                 )
             }
         }
@@ -988,12 +1009,9 @@ private fun PipelineProgressOverlay(
 private fun ErrorSnackbar(
     message: String,
     onDismiss: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onUseLocalPreview: (() -> Unit)? = null
 ) {
-    LaunchedEffect(message) {
-        kotlinx.coroutines.delay(10000)
-        onDismiss()
-    }
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.BottomCenter
@@ -1018,6 +1036,9 @@ private fun ErrorSnackbar(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 TextButton(onClick = onRetry) { Text("Retry") }
+                if (onUseLocalPreview != null) {
+                    TextButton(onClick = onUseLocalPreview) { Text("Local preview") }
+                }
                 TextButton(onClick = onDismiss) { Text("Dismiss") }
             }
         }

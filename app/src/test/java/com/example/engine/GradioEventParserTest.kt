@@ -47,4 +47,25 @@ data: {"url":"https://space.hf.space/intermediate.webp"}
         assertEquals("https://space.hf.space/result.webp", GradioEventParser.resultUrlFromSse(body))
     }
 
+
+    @Test
+    fun `returns a provider error message without treating it as retryable image output`() {
+        val body = """event: error
+data: "Provider unavailable"
+
+"""
+        assertEquals("Provider unavailable", GradioEventParser.errorMessageFromSse(body))
+        assertNull(GradioEventParser.resultUrlFromSse(body))
+    }
+
+    @Test
+    fun `provides useful generic text when provider omits error details`() {
+        val body = """event: error
+data: null
+
+"""
+        val message = GradioEventParser.errorMessageFromSse(body)
+        org.junit.Assert.assertTrue(message?.contains("no error details") == true)
+    }
+
 }

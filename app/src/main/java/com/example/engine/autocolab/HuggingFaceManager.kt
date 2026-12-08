@@ -15,6 +15,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 /** Public Gradio Space URL used by both discovery and try-on inference. */
@@ -25,7 +27,22 @@ internal const val HUGGINGFACE_SPACE_USAGE = "Public Space limits apply; queue t
 /** Contract shared by the live health check and its regression tests. */
 internal object HuggingFaceSpaceContract {
     fun supportsGeneration(endpointNames: Set<String>): Boolean = "/generate" in endpointNames
+
+    /** Gradio's generated-file route must stay on the known public Space host. */
+    fun isTrustedResultUrl(value: String): Boolean = runCatching {
+        val uri = URI(value)
+        uri.scheme.equals("https", ignoreCase = true) &&
+            uri.host.equals(HUGGINGFACE_SPACE_HOST, ignoreCase = true) &&
+            uri.userInfo == null && uri.port in listOf(-1, 443)
+    }.getOrDefault(false)
 }
+
+private const val HUGGINGFACE_SPACE_HOST = "sm4ll-vton-sm4ll-vton-demo.hf.space"
+
+private class GradioGenerationException(
+    message: String,
+    val retryable: Boolean
+) : IOException(message)
 
 /**
  * Optional hosted virtual try-on backend using the public SM4LL-VTON Gradio Space.
@@ -72,14 +89,23 @@ class HuggingFaceManager(private val context: Context) {
         category: String = "upper_body",
         apiToken: String? = null
     ): Bitmap = withContext(Dispatchers.IO) {
+        // Resolve support before uploading either image. In particular, never
+        // route lower-body garments through the unrelated full-body dress model.
+        val appCategory = when (category.lowercase()) {
+            "dresses", "dress" -> com.example.data.GarmentCategory.DRESS
+            "upper_body", "top", "outerwear", "lingerie", "swimwear" ->
+                when (category.lowercase()) {
+                    "outerwear" -> com.example.data.GarmentCategory.OUTERWEAR
+                    "lingerie" -> com.example.data.GarmentCategory.LINGERIE
+                    "swimwear" -> com.example.data.GarmentCategory.SWIMWEAR
+                    else -> com.example.data.GarmentCategory.UPPER
+                }
+            "lower_body", "bottom", "bottoms" -> com.example.data.GarmentCategory.LOWER
+            else -> com.example.data.GarmentCategory.UNDEFINED
+        }
+        val workflow = HuggingFaceWorkflowMapper.toWorkflow(appCategory)
         val personPath = uploadImage(personImage, "person.jpg", apiToken)
         val garmentPath = uploadImage(garmentImage, "garment.jpg", apiToken)
-        val workflow = when (category.lowercase()) {
-            "dresses", "dress" -> "dress"
-            "lower_body", "bottom", "bottoms" -> "dress"
-            "eyewear", "footwear" -> category.lowercase()
-            else -> "top"
-        }
 
         val input = JSONArray().apply {
             put(fileData(personPath))
@@ -100,7 +126,10 @@ class HuggingFaceManager(private val context: Context) {
                 val eventId = okHttpClient.newCall(callRequest).execute().use { response ->
                     val body = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        throw IllegalStateException("VTON request failed (HTTP ${response.code}): ${body.take(500)}")
+                        throw GradioGenerationException(
+                            "VTON request failed (HTTP ${response.code}): ${body.take(500)}",
+                            retryable = response.code == 408 || response.code in 500..599
+                        )
                     }
                     JSONObject(body).optString("event_id").takeIf { it.isNotBlank() }
                         ?: throw IllegalStateException("VTON Space did not return a generation id")
@@ -113,21 +142,44 @@ class HuggingFaceManager(private val context: Context) {
                 imageUrl = okHttpClient.newCall(eventsRequest).execute().use { response ->
                     val body = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        throw IllegalStateException("VTON generation failed (HTTP ${response.code}): ${body.take(500)}")
+                        throw GradioGenerationException(
+                            "VTON generation failed (HTTP ${response.code}): ${body.take(500)}",
+                            retryable = response.code == 408 || response.code in 500..599
+                        )
                     }
-                    GradioEventParser.resultUrlFromSse(body)
-                        ?: throw IllegalStateException("VTON generation ended without an image. The public Space may be busy; please retry.")
+                    GradioEventParser.resultUrlFromSse(body) ?: run {
+                        val providerError = GradioEventParser.errorMessageFromSse(body)
+                        if (providerError != null) {
+                            throw GradioGenerationException(
+                                "VTON Space reported a generation error: $providerError",
+                                retryable = false
+                            )
+                        }
+                        throw IllegalStateException(
+                            "VTON generation ended without an image. Check the provider status and retry."
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 lastFailure = e
-                if (attempt + 1 < MAX_GENERATION_ATTEMPTS) {
-                    Log.w(TAG, "Hosted generation attempt ${attempt + 1} failed; retrying once", e)
+                val retryable = when (e) {
+                    is GradioGenerationException -> e.retryable
+                    is IOException -> true
+                    else -> false
+                }
+                if (retryable && attempt + 1 < MAX_GENERATION_ATTEMPTS) {
+                    Log.w(TAG, "Hosted generation attempt ${attempt + 1} failed transiently; retrying once", e)
                     delay(RETRY_DELAY_MS)
+                } else {
+                    return@withContext throw (e)
                 }
             }
         }
         val resultUrl = imageUrl ?: throw (lastFailure
             ?: IllegalStateException("VTON did not produce an image after retries"))
+        if (!HuggingFaceSpaceContract.isTrustedResultUrl(resultUrl)) {
+            throw IllegalStateException("VTON Space returned an untrusted result URL")
+        }
 
         val resultRequest = Request.Builder().url(resultUrl).get().build()
         okHttpClient.newCall(resultRequest).execute().use { response ->

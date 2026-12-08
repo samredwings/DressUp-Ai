@@ -22,6 +22,21 @@ class HuggingFaceSpaceContractTest {
     }
 
     @Test
+    fun acceptsOnlySecureResultFilesFromTheConfiguredPublicSpace() {
+        assertTrue(HuggingFaceSpaceContract.isTrustedResultUrl(
+            "https://sm4ll-vton-sm4ll-vton-demo.hf.space/gradio_api/file=/tmp/result.webp"
+        ))
+    }
+
+    @Test
+    fun rejectsUntrustedOrInsecureResultFileUrls() {
+        assertFalse(HuggingFaceSpaceContract.isTrustedResultUrl("http://sm4ll-vton-sm4ll-vton-demo.hf.space/file"))
+        assertFalse(HuggingFaceSpaceContract.isTrustedResultUrl("https://attacker.example/file"))
+        assertFalse(HuggingFaceSpaceContract.isTrustedResultUrl("https://user@sm4ll-vton-sm4ll-vton-demo.hf.space/file"))
+        assertFalse(HuggingFaceSpaceContract.isTrustedResultUrl("https://sm4ll-vton-sm4ll-vton-demo.hf.space:8443/file"))
+    }
+
+    @Test
     fun publicSpaceCopyDoesNotPromiseAFixedMonthlyQuotaOrInstantProcessing() {
         assertTrue(HUGGINGFACE_SPACE_DETAIL.contains("queue", ignoreCase = true))
         assertTrue(HUGGINGFACE_SPACE_USAGE.contains("limits", ignoreCase = true))

@@ -7,7 +7,7 @@ import org.junit.Test
 class GarmentCategoryMapperTest {
 
     @Test
-    fun mapsEveryCategoryToAValueAcceptedByCurrentHostedBackends() {
+    fun mapsUiCategoriesToLeffaDressCodeCategoryNames() {
         assertEquals("dresses", GarmentCategoryMapper.toBackendCategory(GarmentCategory.DRESS))
         assertEquals("upper_body", GarmentCategoryMapper.toBackendCategory(GarmentCategory.UPPER))
         assertEquals("lower_body", GarmentCategoryMapper.toBackendCategory(GarmentCategory.LOWER))

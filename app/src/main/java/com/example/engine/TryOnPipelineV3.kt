@@ -417,10 +417,11 @@ class TryOnPipelineV3(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            Log.w(TAG, "Cloud generation failed, falling back to on-device", e)
-            emit(TryOnState.Preprocessing("Cloud failed, switching to on-device", 0.25f))
-            executeOnDeviceTier(personImage, garmentImage, category, emit)
-                ?.let { TryOnOutput(it, TryOnBackendLabels.LOCAL_FALLBACK) }
+            Log.w(TAG, "Hosted try-on failed", e)
+            emit(TryOnCloudFailure.toError(backendName, e))
+            // Do not silently report a geometric overlay as successful AI
+            // inference. The UI offers Local preview as an explicit user choice.
+            null
         }
     }
 
