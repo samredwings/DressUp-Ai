@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-ci-${{ github.workflow }}-${{ github.ref }}
@@ -22,6 +22,25 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Delete remaining merged Dependabot refs
+        if: github.event.head_commit.message == 'chore: cleanup remaining merged branches'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          branches=(
+            'dependabot/github_actions/actions/upload-artifact-7'
+            'dependabot/github_actions/android-actions/setup-android-4'
+            'dependabot/gradle/kotlin-2.5.0'
+            'dependabot/npm_and_yarn/server/axios-1.22.0'
+          )
+          for branch in "${branches[@]}"; do
+            gh api --method DELETE "repos/${REPOSITORY}/git/refs/heads/${branch}"
+            printf 'Deleted: %s\n' "$branch"
+          done
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
