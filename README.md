@@ -21,7 +21,7 @@ Run the Android and backend regression suites, JavaScript syntax checks, and bui
 ```bash
 python -m pip install -r server/test-requirements.txt
 PYTHONPATH=server python -m unittest discover -s server/tests -v
-node --check server/index.js && node --check server/pairing_server.js
+(cd server && npm run check && npm test)
 ./gradlew --no-daemon testDebugUnitTest assembleDebug
 ```
 
@@ -39,7 +39,7 @@ Set all four, or leave all four unset. A partial configuration intentionally fai
 ## Project structure
 
 - `app/` — Android application
-- `server/pairing_server.js` — Deno pairing service
+- `server/pairing_server.js` — Deno pairing service (shared handler and Node tests in `pairing_server_core.mjs` / `pairing_server.test.mjs`)
 - `server/DressUp_TryOn_Backend.ipynb` — repository-hosted Google Colab GPU notebook
 - `server/colab_runtime.py` — Leffa DressCode garment-conditioned inference adapter
 - `server/colab_auto_backend.py` — authenticated Flask API used by the Colab notebook
@@ -49,7 +49,8 @@ Set all four, or leave all four unset. A partial configuration intentionally fai
 
 ## Important release notes
 
-- The Colab notebook is included at `server/DressUp_TryOn_Backend.ipynb`. It requires a CUDA runtime, a first-run Detectron2 build, roughly 8.2 GB of Leffa weights/assets, and an ngrok authtoken. The Kaggle notebook remains a separate integration and must be kept in sync independently.
+- The Colab notebook is included at `server/DressUp_TryOn_Backend.ipynb`. It requires a CUDA runtime, a first-run Detectron2 build, roughly 8.2 GB of Leffa weights/assets, and an ngrok authtoken. The app waits up to 45 minutes for first-time setup; the notebook checks pairing-service health before model downloads and checks the public tunnel before registration. The Kaggle notebook remains a separate integration and must be kept in sync independently.
+- The Colab pairing result is retry-safe until the app acknowledges it; registrations expire after 60 minutes. Deploy `server/pairing_server.js` separately and configure the HTTPS origin in the notebook and Android build (`-PpairingServerUrl=https://your-service.example` or `DRESSUP_PAIRING_SERVER`). The retired Deno Deploy Classic URL is no longer a default. See [PAIRING_SERVER_SETUP.md](server/PAIRING_SERVER_SETUP.md). Pushing this repository does not by itself deploy an independently hosted service.
 - Configure the Express API environment variables described in `server/SECURITY_DEPLOYMENT.md` before exposing it. Protected endpoints fail closed without `API_ACCESS_TOKEN`.
 - MediaPipe models are downloaded on demand into app storage. On-device AI is only selected when compatible hardware and both required models are available; failed downloads or initialization fall back to lightweight processing.
 - The lightweight local path is a geometric garment overlay preview, not photorealistic virtual try-on. Hosted AI is optional and off by default; enabling it uploads the two selected photos to the configured service, as disclosed in the Try-On dialog. A hosted failure is shown as an error; the app does not silently report a local overlay as an AI result. A separate **Local preview** action lets the user choose that fallback explicitly.

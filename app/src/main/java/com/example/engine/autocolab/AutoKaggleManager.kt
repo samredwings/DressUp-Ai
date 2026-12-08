@@ -1,11 +1,13 @@
 package com.example.engine.autocolab
 
 import android.content.Context
+import com.example.dressup.BuildConfig
 import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -46,7 +48,7 @@ class AutoKaggleManager(private val context: Context) {
             "https://www.kaggle.com/code/samredwings/dressup-tryon-backend"
 
         // Pairing server
-        private const val PAIRING_SERVER = "https://dressup-pairing.deno.dev"
+        private val PAIRING_SERVER = BuildConfig.PAIRING_SERVER
     }
 
     private val okHttpClient = OkHttpClient.Builder()
@@ -91,7 +93,13 @@ class AutoKaggleManager(private val context: Context) {
 
         scope.launch {
             try {
+                if (PAIRING_SERVER.isBlank()) {
+                    throw IllegalStateException(
+                        "GPU pairing is not configured. Deploy the pairing service and rebuild with -PpairingServerUrl=https://your-service.example."
+                    )
+                }
                 _state.value = KaggleState.GeneratingCode
+                verifyPairingServer()
 
                 val pairingCode = PairingSecurity.newToken()
                 val kaggleUrl = buildKaggleUrl(pairingCode)
@@ -165,12 +173,45 @@ class AutoKaggleManager(private val context: Context) {
         context.startActivity(intent)
     }
 
+    private fun verifyPairingServer() {
+        val request = Request.Builder().url("$PAIRING_SERVER/health").get().build()
+        okHttpClient.newCall(request).execute().use { response ->
+            val payload = response.body?.string().orEmpty()
+            if (!response.isSuccessful || runCatching {
+                    JSONObject(payload).optString("status") == "ok"
+                }.getOrDefault(false).not()
+            ) {
+                throw IllegalStateException(
+                    "DressUp pairing service is unavailable. Deploy server/pairing_server.js before connecting Kaggle."
+                )
+            }
+        }
+    }
+
+    private fun acknowledgeRegistration(pairingCode: String) {
+        try {
+            val request = Request.Builder()
+                .url("$PAIRING_SERVER/ack")
+                .header("Authorization", "Bearer $pairingCode")
+                .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Pairing acknowledgement was not accepted (${response.code})")
+                }
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Pairing acknowledgement failed; connection can still proceed", error)
+        }
+    }
+
     private fun startPolling(pairingCode: String) {
         pollingJob?.cancel()
         pollingJob = scope.launch {
             var elapsedSeconds = 0
-            val maxWaitSeconds = 600  // 10 minutes
-            val pollIntervalSeconds = 3
+            // First-time notebook startup may compile dependencies and download model files.
+            val maxWaitSeconds = 45 * 60
+            val pollIntervalSeconds = 5
 
             while (isActive && elapsedSeconds < maxWaitSeconds) {
                 try {
@@ -194,11 +235,16 @@ class AutoKaggleManager(private val context: Context) {
                                     json.getString("endpoint_url")
                                 ) ?: throw IllegalStateException("Pairing server returned an untrusted HTTPS endpoint")
                                 val gpuName = json.optString("gpu", "NVIDIA P100")
+                                acknowledgeRegistration(pairingCode)
                                 _state.value = KaggleState.Connected(endpointUrl, gpuName, pairingCode)
                                 return@launch
                             }
-                            "error" -> {
-                                val errorMsg = json.optString("message", "Kaggle reported an error")
+                            "error", "expired" -> {
+                                val errorMsg = json.optString(
+                                    "message",
+                                    if (status == "expired") "The pairing result expired. Start Connect Kaggle again."
+                                    else "Kaggle reported an error"
+                                )
                                 _state.value = KaggleState.Failed(errorMsg)
                                 return@launch
                             }

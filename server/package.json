@@ -9,10 +9,11 @@
   },
   "scripts": {
     "start": "node index.js",
-    "check": "node --check index.js && node --check pairing_server.js"
+    "check": "node --check index.js && node --check pairing_server.js && node --check pairing_server_core.mjs",
+    "test": "node --test pairing_server.test.mjs"
   },
   "dependencies": {
-    "axios": "1.22.0",
+    "axios": "1.21.1",
     "express": "5.3.0"
   },
   "overrides": {

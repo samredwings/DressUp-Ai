@@ -1,38 +1,4 @@
-# DressUp-AI Roadmap and Remediation Status
-
-**Status date:** 2026-12-08
-**Repository:** `samredwings/DressUp-Ai`
-**Default branch:** `main`
-
-This document records the current implementation status after verification against the repository source. A checked item means the code change or automated test exists; it does not imply that a real external GPU service or every physical Android device has been validated.
-
-## Verified baseline
-
-- Android Gradle unit tests pass using the checked-in wrapper (Gradle 9.6.1): **54 tests, 0 failures, 0 errors, 0 skipped** on 2026-12-08.
-- The Python Colab backend suite has **16 passing tests** on 2026-12-05, including notebook syntax, preprocessing, authentication, and API contract tests.
-- MediaPipe Tasks Vision is pinned to `0.10.26`, which includes Android 16 KB page-size support; the app keeps `minSdk 26`. The MediaPipe segmentation download uses the clothes-capable multiclass model, a bounded 24 MiB download, and SHA-256 verification.
-- Downloaded MediaPipe models are loaded from app storage; the device profiler requires both appropriate hardware and the required model files before recommending the on-device AI mode.
-- Hosted backends are explicitly routed. Unsupported Lightning AI, Modal, and RunPod entries are marked coming soon and cannot be selected. Hosted failures now remain visible rather than silently converting into a nominal AI success using the local overlay.
-- Lingerie and swimwear categories are present in the app. The current Leffa DressCode model has no separate labels for them, so those categories map to its supported `upper_body` input. The public SM4LL-VTON Space maps them to its `top` workflow; provider-side content filtering and output quality may still reject or degrade some inputs.
-- The public SM4LL-VTON Space only publishes `top`, `dress`, `eyewear`, and `footwear` workflows; its `bottom` workflow is listed as future functionality. Lower-body-only requests are now explicitly rejected before photo upload on this provider.
-- The Colab notebook and server API are in this repository. The notebook uses a pinned Leffa DressCode model and requires a CUDA GPU, approximately 8.2 GB of model assets, a compatible Detectron2 build, and an ngrok token.
-- After the latest main-branch merge, the updated debug APK was installed and launched on a Pixel 9 / Android 15 emulator on 2026-12-08; the live home-screen hierarchy was inspected and no fatal startup exception was present. The full document-picker flow (person and garment), local Try-On execution, before/after result dialog, and a persisted history row with both original content URIs had previously been verified using neutral synthetic fixtures on 2026-12-07. The local overlay preview is not photorealistic inference and this does not establish real-photo quality.
-
-## Priority 1 — Build and app startup
-
-- [x] Keep the checked-in Gradle wrapper and the toolchain that currently passes unit tests.
-- [x] Correct the README build instructions to match the actual wrapper, SDK, and JDK configuration.
-- [x] Compile the Android app and run `testDebugUnitTest` after the code changes.
-- [x] Produce the debug APK after the source changes in this remediation pass; verify its v2 signature and package metadata.
-- [x] Install and launch the updated APK in the Pixel 9 / Android 15 sandbox emulator; verify the home screen and GPU connection screen, and check app-specific Logcat for fatal app crashes.
-- [x] Verify the complete document-picker → Try-On → before/after dialog flow and confirm a history row persists non-empty person, garment, and result URIs.
-- [x] Build and lint the minified unsigned release variant; targeted MediaPipe R8 rules resolve missing optional profiling/annotation references. A production-signed release remains blocked on publisher keystore and package identity.
-- [ ] Verify a signed release build and installation on physical Android devices.
-
-## Priority 2 — Image selection, privacy, and result review
-
-- [x] Keep document-picker image selection and persisted URI access.
-- [x] Pass selected person and garment URIs through the Try-On callback and save both input URIs with the generated result; add validation and unit tests for history records.
+d save both input URIs with the generated result; add validation and unit tests for history records.
 - [x] Keep explicit hosted-processing opt-in and the upload disclosure before submission.
 - [x] Distinguish hosted results from local previews and local fallbacks.
 - [x] Do not silently replace a failed hosted inference with a local geometric overlay; show an actionable provider error and require an explicit Local preview action.
@@ -62,6 +28,12 @@ This document records the current implementation status after verification again
 - [x] Mark Lightning AI, Modal, and RunPod as coming soon until their connection and inference implementations exist.
 - [x] Replace the dead Colab notebook URL with the notebook stored in this repository.
 - [x] Require the Colab pairing token for inference requests; validate JSON images and categories and fail closed when inference fails.
+- [x] Bound Android image uploads to a maximum 2048-pixel long edge before base64 encoding and increase the Colab inference read timeout to 5 minutes.
+- [x] Extend Colab pairing polling to 45 minutes for first-time dependency/model setup; extend stored tunnel registration expiry to 60 minutes.
+- [x] Make pairing status reads retry-safe and add an explicit acknowledgement endpoint; the Android app acknowledges only after validating the HTTPS tunnel URL. Add seven Node tests covering registration, auth, retry, acknowledgement, expiry and size limits.
+- [x] Verify pairing-service health in Android before opening Colab and in the notebook before GPU setup; verify the ngrok `/health` route before registering the endpoint.
+- [x] Add Node pairing-service tests to GitHub Actions CI and add deployment instructions in `server/PAIRING_SERVER_SETUP.md`.
+- [x] Remove the retired Deno Deploy Classic URL as the Android/notebook default. Android now takes a configured HTTPS origin through `-PpairingServerUrl` or `DRESSUP_PAIRING_SERVER`; Colab/Kaggle share this BuildConfig value, and missing configuration fails with an actionable message.
 - [x] Verify the current public Hugging Face Space API contract: `/gradio_api/info` returned HTTP 200 and advertised `/generate`; a synthetic fixture request completed and returned a WebP result on 2026-12-05. The Space reported CPU Basic runtime and queued processing, so this does **not** establish stable production availability.
 - [x] Align automatic Hugging Face discovery with the actual Gradio Space `/generate` health contract instead of the unrelated legacy Inference API status hostname. Add regression tests and verify Auto-Connect selects Hugging Face in the Android emulator.
 - [x] Align Hugging Face category selection with the Space workflows; reject lower-body requests rather than sending them to the full-body dress model. Add focused regression tests.
@@ -69,7 +41,8 @@ This document records the current implementation status after verification again
 - [ ] Re-verify a successful live Hugging Face inference. A one-request smoke test on 2026-12-08 uploaded the public demo images and received an SSE `event:error` with `data: null`; the `/generate` health endpoint is reachable, but generation was not verified in this run.
 - [ ] Review SM4LL-VTON Space license (`CC-BY-NC-4.0`) and model/provider terms before any commercial distribution.
 - [ ] Test hosted timeouts, retries, sleeping/restarting services, image cleanup, retention, real-photo output quality, and sustained provider availability.
-- [ ] Verify the deployed pairing server and Colab tunnel end to end.
+- [ ] Deploy the updated Deno pairing handler to the account-owned Deno Deploy app and verify its `/health`, `/status`, `/ack` routes. The current deployment URL `https://dressup-pairing.deno.dev/health` could not be reached from the build environment or web verifier during this pass; no deployment credentials are available in this workspace.
+- [ ] Run the notebook in a real Google Colab CUDA session with an ngrok auth token, verify model initialization/tunnel registration, and complete an authenticated `/tryon` request from the app.
 
 ## Priority 5 — Security and model management
 
@@ -120,7 +93,7 @@ Both commands should return no matches. GitHub may also retain cached views or p
 - [ ] Select a publisher-owned application ID to replace `com.example.dressup` before Play publication.
 - [x] Confirm the GitHub Actions rerun succeeds on `main`: run #9 completed successfully, including `testDebugUnitTest` and `assembleDebug`.
 
-- [x] Run Android unit tests after the current inference-routing and wardrobe-history merge (**54 passed, 0 failed, 0 skipped** on 2026-12-08), including provider workflow mapping, hosted failure recovery, Gradio event parsing, and result URL validation regressions.
+- [x] Run Android unit tests after the current inference-routing and wardrobe-history merge (**58 passed, 0 failed, 0 skipped** on 2026-12-08), including provider workflow mapping, hosted failure recovery, Gradio event parsing, and result URL validation regressions.
 - [x] Run the 16-test Python Colab/API/notebook suite (**16 passed** on 2026-12-05).
 - [x] Build and signature-verify the current debug APK after the audit remediation changes (about 66 MiB; v2 signature verified).
 - [x] Install and run the current APK in the Pixel 9 / Android 15 sandbox emulator; verify the full synthetic-photo local Try-On flow and app-specific logs (2026-12-07).
@@ -128,4 +101,4 @@ Both commands should return no matches. GitHub may also retain cached views or p
 - [ ] Verify a complete hosted Leffa try-on on a real Colab GPU.
 - [ ] Pass the visual quality review and complete physical-device, API-level, memory, accessibility, and signed-release checks.
 
-**Release status: not production-ready.** Android/Python tests (54/16), debug APK packaging and v2 signature verification, the previously verified synthetic-photo local Try-On flow on Pixel 9 / Android 15, and hosted GitHub Actions run #9 on commit `8ba4ecf` pass. MediaPipe `0.10.26` is verified with 16 KB ELF and APK ZIP alignment locally; a 16 KB-page Android runtime device test remains open. The minified unsigned release APK also builds and passes the same 16 KB checks; it is not production-signed. It was signed with the local debug key only for a Pixel 9 / Android 15 launch smoke test and remained running without an app-specific fatal crash; that device reports 4 KB pages. Real Colab GPU inference, a successful current Hugging Face generation smoke test, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, final app ID selection, signed release validation, third-party licensing, and credential-history cleanup remain open. The detailed finding-by-finding audit reconciliation is in [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md).
+**Release status: not production-ready.** Android/Python/Node tests (58/17/7), debug APK packaging and v2 signature verification, the previously verified synthetic-photo local Try-On flow on Pixel 9 / Android 15, and hosted GitHub Actions run #9 on commit `8ba4ecf` pass. MediaPipe `0.10.26` is verified with 16 KB ELF and APK ZIP alignment locally; a 16 KB-page Android runtime device test remains open. The minified unsigned release APK also builds and passes the same 16 KB checks; it is not production-signed. It was signed with the local debug key only for a Pixel 9 / Android 15 launch smoke test and remained running without an app-specific fatal crash; that device reports 4 KB pages. Real Colab GPU inference, deployment of the updated Deno pairing service, a successful current Hugging Face generation smoke test, production provider reliability, realistic visual quality acceptance, physical-device/API-level QA, final app ID selection, signed release validation, third-party licensing, and credential-history cleanup remain open. The detailed finding-by-finding audit reconciliation is in [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md).

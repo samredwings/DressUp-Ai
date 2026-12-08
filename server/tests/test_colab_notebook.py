@@ -34,6 +34,20 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertNotIn("StableDiffusionInpaintPipeline", source)
         self.assertNotIn("runwayml/stable-diffusion-inpainting", source)
 
+
+    def test_notebook_waits_for_fragment_config_and_validates_the_public_tunnel_before_registration(self):
+        notebook = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
+        pairing_cell = "".join(notebook["cells"][1]["source"])
+        config_cell = "".join(notebook["cells"][2]["source"])
+        tunnel_cell = "".join(notebook["cells"][8]["source"])
+        self.assertIn("PAIRING_CONFIG_READY = threading.Event()", pairing_cell)
+        self.assertIn("PAIRING_CONFIG_READY.wait(timeout=30)", config_cell)
+        self.assertIn('health_url = PAIRING_CONFIG["pairing_server"].rstrip("/") + "/health"', config_cell)
+        self.assertIn("Pairing service health verified before GPU setup", config_cell)
+        self.assertIn("'='.repeat((4 - normalized.length % 4) % 4)", pairing_cell)
+        self.assertIn('public_url.rstrip("/") + "/health"', tunnel_cell)
+        self.assertLess(tunnel_cell.index("/health"), tunnel_cell.index('"/register"'))
+
     def test_android_link_points_to_repository_not_missing_project(self):
         source = (ROOT / "app/src/main/java/com/example/engine/autocolab/AutoColabManager.kt").read_text(encoding="utf-8")
         self.assertIn("samredwings/DressUp-Ai/blob/main/server/DressUp_TryOn_Backend.ipynb", source)

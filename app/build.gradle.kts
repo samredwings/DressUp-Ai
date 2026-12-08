@@ -6,6 +6,17 @@ plugins {
     alias(libs.plugins.hilt.android.plugin)
 }
 
+val pairingServerUrl = providers.gradleProperty("pairingServerUrl")
+    .orElse(providers.environmentVariable("DRESSUP_PAIRING_SERVER"))
+    .orElse("")
+    .get()
+    .trim()
+    .trimEnd('/')
+if (pairingServerUrl.isNotEmpty() && !pairingServerUrl.startsWith("https://")) {
+    throw GradleException("pairingServerUrl must be an HTTPS origin.")
+}
+val pairingServerBuildConfig = "\"${pairingServerUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
 val releaseSigningEnvironment = listOf(
     "DRESSUP_RELEASE_STORE_FILE",
     "DRESSUP_RELEASE_STORE_PASSWORD",
@@ -35,7 +46,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "HF_INFERENCE_URL", "\"https://api-inference.huggingface.co/models/\"")
-        buildConfigField("String", "PAIRING_SERVER", "\"https://dressup-pairing.deno.dev\"")
+        buildConfigField("String", "PAIRING_SERVER", pairingServerBuildConfig)
     }
 
     signingConfigs {

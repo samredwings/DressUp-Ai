@@ -1,51 +1,4 @@
-package com.example.engine.autocolab
-
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.util.Log
-import androidx.browser.customtabs.CustomTabsIntent
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
-import java.util.concurrent.TimeUnit
-
-/**
- * AUTO-COLAB MANAGER
- *
- * Handles the entire "one-tap" Google Colab free GPU setup:
- *
- * FLOW:
- * 1. User taps "Connect Free GPU" button
- * 2. App generates a cryptographically random 256-bit pairing token
- * 3. App opens Colab in browser with pre-loaded notebook + pairing code
- * 4. User clicks "Run All" in Colab (one button click)
- * 5. Colab notebook auto-starts, creates ngrok tunnel
- * 6. Colab notebook POSTS ngrok URL to pairing server with the pairing code
- * 7. App polls the pairing server every 3 seconds
- * 8. When URL is received, app auto-configures the backend
- * 9. User sees "Connected!" and can start using AI try-on
- *
- * The user only does: Tap button -> Click Run All in Colab -> Wait ~2 min -> Done
- *
- * PAIRING SERVER:
- * Uses the Deno Deploy service in server/pairing_server.js. Status checks use
- * a bearer header, and the returned tunnel URL is validated before use.
- *
- * COST: $0 for everything
- */
-class AutoColabManager(private val context: Context) {
-
-    companion object {
-        private const val TAG = "AutoColabManager"
-
-        // Pairing server URL - replace with your own after deploying pairing_server.js
-        // Default uses a demo endpoint. For production, deploy your own (see PAIRING_SERVER_SETUP.md)
-        private const val DEFAULT_PAIRING_SERVER = "https://dressup-pairing.deno.dev"
+AULT_PAIRING_SERVER = BuildConfig.PAIRING_SERVER
 
         // GitHub-hosted notebook URL (public repo)
         // The notebook is hosted on GitHub and opened via Colab
@@ -106,9 +59,15 @@ class AutoColabManager(private val context: Context) {
 
         scope.launch {
             try {
+                if (pairingServerUrl.isBlank()) {
+                    throw IllegalStateException(
+                        "GPU pairing is not configured. Deploy the pairing service and rebuild with -PpairingServerUrl=https://your-service.example."
+                    )
+                }
                 _state.value = ConnectionState.GeneratingCode
+                verifyPairingServer(pairingServerUrl)
 
-                // Generate an unguessable, short-lived pairing bearer token.
+                // Generate an unguessable, one-time pairing bearer token.
                 val pairingCode = PairingSecurity.newToken()
 
                 // Build the Colab URL with the pairing code as a URL fragment
@@ -219,8 +178,10 @@ class AutoColabManager(private val context: Context) {
         pollingJob?.cancel()
         pollingJob = scope.launch {
             var elapsedSeconds = 0
-            val maxWaitSeconds = 600  // 10 minutes max (Colab takes ~2-3 min to start)
-            val pollIntervalSeconds = 3
+            // First-time setup compiles Detectron2 and downloads 8+ GB of model assets.
+            // A 10-minute cap expires before the notebook can register its tunnel.
+            val maxWaitSeconds = 45 * 60
+            val pollIntervalSeconds = 5
 
             while (isActive && elapsedSeconds < maxWaitSeconds) {
                 try {
@@ -244,11 +205,16 @@ class AutoColabManager(private val context: Context) {
                                     json.getString("endpoint_url")
                                 ) ?: throw IllegalStateException("Pairing server returned an untrusted HTTPS endpoint")
                                 val gpuName = json.optString("gpu", "Unknown")
+                                acknowledgeRegistration(pairingServerUrl, pairingCode)
                                 _state.value = ConnectionState.Connected(endpointUrl, gpuName, pairingCode)
                                 return@launch
                             }
-                            "error" -> {
-                                val errorMsg = json.optString("message", "Colab reported an error")
+                            "error", "expired" -> {
+                                val errorMsg = json.optString(
+                                    "message",
+                                    if (status == "expired") "The pairing result expired. Start Connect Free GPU again."
+                                    else "Colab reported an error"
+                                )
                                 _state.value = ConnectionState.Failed(errorMsg)
                                 return@launch
                             }
@@ -277,6 +243,50 @@ class AutoColabManager(private val context: Context) {
                     "Connection timed out. Make sure you clicked \"Run All\" in Colab."
                 )
             }
+        }
+    }
+
+    /** Fail before opening Colab or downloading model weights if pairing is unavailable. */
+    private fun verifyPairingServer(pairingServerUrl: String) {
+        val healthUrl = "${pairingServerUrl.removeSuffix("/")}/health"
+        val request = Request.Builder().url(healthUrl).get().build()
+        okHttpClient.newCall(request).execute().use { response ->
+            val payload = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(
+                    "DressUp pairing service is unavailable (HTTP ${response.code}). " +
+                        "The pairing service must be deployed before Colab can connect."
+                )
+            }
+            val serviceStatus = runCatching { JSONObject(payload).optString("status") }.getOrNull()
+            if (serviceStatus != "ok") {
+                throw IllegalStateException(
+                    "DressUp pairing service returned an invalid health response. " +
+                        "Redeploy server/pairing_server.js and try again."
+                )
+            }
+        }
+    }
+
+    /**
+     * Acknowledge a result only after the app has received and validated it.
+     * A failed ack is harmless: the server retains the result until expiry, so a
+     * later status read can recover from a lost HTTP response.
+     */
+    private fun acknowledgeRegistration(pairingServerUrl: String, pairingCode: String) {
+        try {
+            val request = Request.Builder()
+                .url("${pairingServerUrl.removeSuffix("/")}/ack")
+                .header("Authorization", "Bearer $pairingCode")
+                .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Pairing acknowledgement was not accepted (${response.code}); result will expire server-side")
+                }
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Pairing acknowledgement failed; connection can still proceed", error)
         }
     }
 
