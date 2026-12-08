@@ -19,6 +19,9 @@ interface TryOnHistoryDao {
     @Query("SELECT * FROM tryon_history ORDER BY createdAt DESC LIMIT :limit OFFSET :offset")
     suspend fun getHistoryPaged(limit: Int, offset: Int): List<TryOnHistoryEntity>
 
+    @Query("SELECT * FROM tryon_history WHERE createdAt < :timestamp")
+    suspend fun getHistoryOlderThan(timestamp: Long): List<TryOnHistoryEntity>
+
     @Query("SELECT COUNT(*) FROM tryon_history")
     fun getHistoryCountFlow(): Flow<Int>
 

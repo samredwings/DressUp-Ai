@@ -6,6 +6,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.hilt.work.HiltWorker
 import com.example.data.ModelCacheDao
+import com.example.data.TryOnHistoryFileStore
 import com.example.data.TryOnHistoryDao
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -46,13 +47,14 @@ class CacheCleanupWorker @AssistedInject constructor(
 
             // 1. Clean old try-on history from Room
             val historyCutoff = now - (HISTORY_RETENTION_DAYS * 24 * 60 * 60 * 1000)
-            val oldHistory = historyDao.getHistoryPaged(limit = 10000, offset = 0)
-                .filter { it.createdAt < historyCutoff }
-            oldHistory.forEach {
-                historyDao.deleteHistory(it)
-                cleanedCount++
+            val oldHistory = historyDao.getHistoryOlderThan(historyCutoff)
+            val historyImageStore = TryOnHistoryFileStore(File(applicationContext.filesDir, "tryon_history"))
+            oldHistory.forEach { history ->
+                historyImageStore.deleteResultFile(history.resultImageUri)
             }
-            Log.d(TAG, "Cleaned $cleanedCount history entries")
+            historyDao.deleteOlderThan(historyCutoff)
+            cleanedCount += oldHistory.size
+            Log.d(TAG, "Cleaned ${oldHistory.size} history entries and their managed result images")
 
             // 2. Clean stale model cache
             val modelCutoff = now - (MODEL_RETENTION_DAYS * 24 * 60 * 60 * 1000)
@@ -76,9 +78,11 @@ class CacheCleanupWorker @AssistedInject constructor(
             val cacheDir = applicationContext.cacheDir
             val cacheCutoff = now - (CACHE_RETENTION_DAYS * 24 * 60 * 60 * 1000)
             cacheDir.listFiles()?.forEach { file ->
-                if (file.lastModified() < cacheCutoff &&
-                    (file.name.startsWith("tryon_") || file.name.startsWith("temp_"))
-                ) {
+                val expiredTemporary = file.name.startsWith("temp_") && file.lastModified() < cacheCutoff
+                // Legacy results were written to cacheDir before persistent history storage existed.
+                // Keep them for the same 30-day period as their Room rows.
+                val expiredLegacyHistory = file.name.startsWith("tryon_") && file.lastModified() < historyCutoff
+                if (expiredTemporary || expiredLegacyHistory) {
                     if (file.delete()) cleanedCount++
                 }
             }

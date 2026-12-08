@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.util.Log
 import com.example.data.GarmentCategory
 import com.example.data.TryOnHistoryEntity
+import com.example.data.TryOnHistoryFileStore
 import com.example.engine.autocolab.HuggingFaceManager
 import com.example.engine.autocolab.UnifiedGpuManager
 import com.google.mediapipe.framework.image.BitmapImageBuilder
@@ -68,6 +69,7 @@ class TryOnPipelineV3(
     }
 
     private val hfManager = HuggingFaceManager(context)
+    private val historyImageStore = TryOnHistoryFileStore(File(context.filesDir, "tryon_history"))
 
     private var poseLandmarker: PoseLandmarker? = null
     private var imageSegmenter: ImageSegmenter? = null
@@ -257,7 +259,7 @@ class TryOnPipelineV3(
 
             if (output != null) {
                 emit(TryOnState.SavingResult("Saving result", 0.95f))
-                val uri = saveBitmapToCache(output.bitmap)
+                val uri = saveBitmapToHistory(output.bitmap)
                 val elapsed = System.currentTimeMillis() - startTime
                 emit(TryOnState.Success(output.bitmap, uri, elapsed, output.backendUsed))
             }
@@ -660,12 +662,15 @@ class TryOnPipelineV3(
 
     // ---------------------------------------------------------------- persistence
 
-    private fun saveBitmapToCache(bitmap: Bitmap): String {
-        val file = File(context.cacheDir, "tryon_${System.currentTimeMillis()}.jpg")
+    private fun saveBitmapToHistory(bitmap: Bitmap): String {
+        val file = historyImageStore.createResultFile()
         FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) {
+                file.delete()
+                throw IllegalStateException("Could not encode try-on result")
+            }
         }
-        return file.absolutePath
+        return file.toURI().toString()
     }
 
     fun getGpuManager(): UnifiedGpuManager = unifiedGpuManager

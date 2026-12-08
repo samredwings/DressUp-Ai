@@ -1,9 +1,11 @@
 package com.example.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.TryOnHistoryFileStore
 import com.example.data.createTryOnHistoryEntity
 import com.example.data.createWardrobeItemEntity
 import com.example.data.GarmentCategory
@@ -14,6 +16,7 @@ import com.example.engine.TryOnPipelineV3
 import com.example.engine.TryOnState
 import com.example.engine.autocolab.UnifiedGpuManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +37,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class TryOnViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val pipeline: TryOnPipelineV3,
     private val wardrobeDao: WardrobeDao,
     private val historyDao: TryOnHistoryDao,
@@ -44,6 +48,7 @@ class TryOnViewModel @Inject constructor(
     private val _tryOnState = MutableStateFlow<TryOnState>(TryOnState.Idle)
     val tryOnState: StateFlow<TryOnState> = _tryOnState.asStateFlow()
     private var tryOnJob: Job? = null
+    private val historyImageStore = TryOnHistoryFileStore(java.io.File(context.filesDir, "tryon_history"))
 
     // ---------------------------------------------------------------- UI state
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -57,6 +62,9 @@ class TryOnViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val recentHistory = historyDao.getRecentSuccessFlow(limit = 10)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allHistory = historyDao.getAllHistoryFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val historyCount = historyDao.getHistoryCountFlow()
@@ -139,6 +147,13 @@ class TryOnViewModel @Inject constructor(
     fun removeFromWardrobe(item: WardrobeItemEntity) {
         viewModelScope.launch {
             wardrobeDao.deleteItem(item)
+        }
+    }
+
+    fun removeHistory(item: com.example.data.TryOnHistoryEntity) {
+        viewModelScope.launch {
+            historyDao.deleteHistory(item)
+            historyImageStore.deleteResultFile(item.resultImageUri)
         }
     }
 

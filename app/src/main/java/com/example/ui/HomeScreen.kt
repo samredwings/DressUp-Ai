@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.TryOnHistoryEntity
+import com.example.data.WardrobeItemEntity
+import com.example.data.WardrobeCategoryMapper
 import com.example.data.GarmentCategory
 import com.example.engine.TryOnState
 import com.example.engine.TryOnBackendLabels
@@ -55,7 +57,9 @@ import com.example.ui.theme.Purple80
 fun HomeScreen(
     uiState: HomeUiState,
     tryOnState: TryOnState,
+    wardrobeItems: List<WardrobeItemEntity>,
     wardrobeCount: Int,
+    historyCount: Int,
     recentHistory: List<TryOnHistoryEntity>,
     onConnectGpu: () -> Unit,
     onTryOn: (Bitmap, Bitmap, String, String, GarmentCategory, Boolean) -> Unit,
@@ -69,6 +73,7 @@ fun HomeScreen(
     var selectedCategory by remember { mutableStateOf(uiState.selectedCategory) }
     var showTryOnDialog by remember { mutableStateOf(false) }
     var showResultDialog by remember { mutableStateOf(false) }
+    var showWardrobePicker by remember { mutableStateOf(false) }
     var savedToWardrobe by rememberSaveable { mutableStateOf(false) }
     var selectedTryOnCategory by remember { mutableStateOf(GarmentCategory.DRESS) }
     var useHostedTryOn by rememberSaveable { mutableStateOf(false) }
@@ -191,7 +196,7 @@ fun HomeScreen(
 
                 QuickActionsGrid(
                     wardrobeCount = wardrobeCount,
-                    historyCount = recentHistory.size,
+                    historyCount = historyCount,
                     onWardrobe = onWardrobe,
                     onHistory = onHistory,
                     onConnectGpu = onConnectGpu
@@ -260,6 +265,22 @@ fun HomeScreen(
                     ImageSelectionRow("Garment photo", selectedGarmentImage) {
                         selectingPersonImage = false
                         imagePicker.launch(arrayOf("image/*"))
+                    }
+                    OutlinedButton(
+                        onClick = { showWardrobePicker = true },
+                        enabled = wardrobeItems.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Checkroom, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Choose from My Wardrobe (${wardrobeItems.size})")
+                    }
+                    if (wardrobeItems.isEmpty()) {
+                        Text(
+                            "Save a garment from a try-on result to reuse it here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     (personImageError ?: garmentImageError)?.let { message ->
                         Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -363,6 +384,51 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showTryOnDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showWardrobePicker) {
+        AlertDialog(
+            onDismissRequest = { showWardrobePicker = false },
+            title = { Text("Choose a saved garment") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    wardrobeItems.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    selectedGarmentUri = Uri.parse(item.localUri)
+                                    selectedTryOnCategory = WardrobeCategoryMapper.toGarmentCategory(item.category)
+                                    selectingPersonImage = false
+                                    showWardrobePicker = false
+                                }
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AsyncImage(
+                                model = item.thumbnailUri.ifBlank { item.localUri },
+                                contentDescription = item.name,
+                                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(item.name, style = MaterialTheme.typography.titleSmall)
+                                Text(item.category, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showWardrobePicker = false }) { Text("Cancel") }
             }
         )
     }
