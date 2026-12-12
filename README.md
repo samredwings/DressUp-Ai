@@ -47,6 +47,10 @@ Set all four, or leave all four unset. A partial configuration intentionally fai
 - `gradle/` — version catalog and wrapper properties
 - `integrations/COM3D2.UndressUtil/` — upstream COM3D2 game plugin submodule; see [COM3D2_UNDRESSUTIL_INTEGRATION.md](COM3D2_UNDRESSUTIL_INTEGRATION.md)
 
+## Privacy and local deletion
+
+Hosted photo processing is off by default and requires an explicit consent checkbox. The app includes a Delete all local data action for local history, wardrobe, model/cache files and backend credentials. Provider-side copies cannot be deleted by the app. See [PRIVACY.md](PRIVACY.md) for the current data-flow map, regions, retention and limitations.
+
 ## Personal non-commercial use and model evaluation
 
 This repository is being completed for personal, non-commercial use. Non-commercial status does not override each model, checkpoint, or dataset licence. In particular, DensePose is CC BY-NC 4.0 (retain attribution), while the DressCode dataset licence is restricted to non-commercial academic research, teaching and publication by an accredited not-for-profit academic institution; ordinary private experimentation is not automatically covered. The released Leffa checkpoint carries MIT repository metadata, but the full training-data rights chain remains unresolved. Do not download the DressCode dataset or redistribute restricted assets unless the applicable terms explicitly allow it. See [MODEL_LICENSES.md](server/MODEL_LICENSES.md).
