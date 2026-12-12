@@ -21,3 +21,8 @@ __pycache__/
 /.cg/
 **/build/reports/
 changes.patchgit
+
+# Private evaluation images, annotations and reports (never commit personal photos)
+/eval/holdout/
+/eval/warp-corpus/
+/eval/reports/
