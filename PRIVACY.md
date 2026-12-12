@@ -28,7 +28,7 @@ Hosted processing is off by default. When it is enabled, the user must check an 
 
 - Local try-on history rows and result JPEGs: 30 days, cleaned by daily WorkManager task.
 - Temporary cache files: 7 days.
-- Tracked model cache metadata/files: stale after 30 days.
+- Downloaded pose/segmentation models: removed after 30 days without a model access/check; abandoned partial downloads: 7 days. Tracked model-cache metadata follows the 30-day stale policy.
 - Optional API server: in-memory result references default to a 1-hour TTL; completed job metadata is removed after 24 hours. No source image bytes are intentionally persisted in the API job map.
 - Wardrobe references: until manually removed or Delete all local data is used.
 - Delete all local data removes history/result files, Room wardrobe/history/model-cache rows, downloaded model files, app cache contents, wardrobe/model/self-hosted preferences, persisted photo URI grants and in-memory GPU credentials/endpoints.
@@ -40,7 +40,7 @@ The app re-encodes decoded bitmaps as JPEG before remote upload, which strips so
 
 ## User responsibilities and limitations
 
-Use only photos you own or have permission to process. Obtain permission from every identifiable person in a photo. Do not upload private images to a hosted provider unless you accept that provider's current terms, processing region and retention policy. For maximum control, use a self-hosted GPU on a device/network you administer. This app does not currently offer a provider-side deletion API or a verified provider-region selector.
+Use only photos you own or have permission to process. Obtain permission from every identifiable person in a photo. Use HTTPS for remote endpoints; unencrypted HTTP should be limited to a trusted local network. Do not upload private images to a hosted provider unless you accept that provider's current terms, processing region and retention policy. For maximum control, use a self-hosted GPU on a device/network you administer. This app does not currently offer a provider-side deletion API or a verified provider-region selector.
 
 ## Review still required
 
