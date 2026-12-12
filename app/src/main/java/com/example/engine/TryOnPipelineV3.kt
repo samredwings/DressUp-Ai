@@ -691,9 +691,15 @@ class TryOnPipelineV3(
 
     fun getGpuManager(): UnifiedGpuManager = unifiedGpuManager
 
+    fun clearRemoteCredentials() {
+        freeCloudClient.clearAllCredentials()
+    }
+
     fun cleanup() {
         poseLandmarker?.close()
         imageSegmenter?.close()
+        poseLandmarker = null
+        imageSegmenter = null
     }
 }
 
