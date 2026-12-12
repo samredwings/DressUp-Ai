@@ -36,6 +36,12 @@ class CacheCleanupWorker @AssistedInject constructor(
         private const val MODEL_RETENTION_DAYS = 30L
         private const val CACHE_RETENTION_DAYS = 7L
         const val WORK_NAME = "cache_cleanup"
+        private val MODEL_FILE_NAMES = setOf("pose_landmarker_lite.task", "selfie_multiclass_256x256.tflite")
+
+        internal fun isExpiredModelFile(name: String, lastModified: Long,
+                                        modelCutoff: Long, partialCutoff: Long): Boolean =
+            (name in MODEL_FILE_NAMES && lastModified < modelCutoff) ||
+                (name.endsWith(".part") && lastModified < partialCutoff)
     }
 
     override suspend fun doWork(): Result {
@@ -58,6 +64,7 @@ class CacheCleanupWorker @AssistedInject constructor(
 
             // 2. Clean stale model cache
             val modelCutoff = now - (MODEL_RETENTION_DAYS * 24 * 60 * 60 * 1000)
+            val partialCutoff = now - (CACHE_RETENTION_DAYS * 24 * 60 * 60 * 1000)
             val staleModels = modelCacheDao.getStaleModels(modelCutoff)
             val modelsRoot = File(applicationContext.filesDir, "models").canonicalFile
             staleModels.forEach { model ->
@@ -72,7 +79,14 @@ class CacheCleanupWorker @AssistedInject constructor(
                 modelCacheDao.deleteModel(model)
                 cleanedCount++
             }
-            Log.d(TAG, "Cleaned ${staleModels.size} stale models")
+            // MediaPipe files are managed directly by ModelManager rather than Room.
+            // Apply the same 30-day last-used policy and clear abandoned .part files after 7 days.
+            modelsRoot.listFiles()?.forEach { file ->
+                if (file.isFile && isExpiredModelFile(file.name, file.lastModified(), modelCutoff, partialCutoff)) {
+                    if (file.delete()) cleanedCount++
+                }
+            }
+            Log.d(TAG, "Cleaned ${staleModels.size} tracked models and expired model artifacts")
 
             // 3. Clean temp cache files
             val cacheDir = applicationContext.cacheDir
@@ -91,7 +105,7 @@ class CacheCleanupWorker @AssistedInject constructor(
             val filesDir = applicationContext.filesDir
             filesDir.listFiles()?.forEach { file ->
                 if (file.isDirectory && file.name == "models") {
-                    // Skip model directory - managed by ModelCacheDao
+                    // Model artifacts were handled above using their last-used timestamps.
                     return@forEach
                 }
                 if (file.lastModified() < cacheCutoff && file.extension in listOf("jpg", "png", "webp")) {
