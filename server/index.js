@@ -14,8 +14,12 @@
 const express = require("express");
 const axios = require("axios");
 const crypto = require("crypto");
+const { attachRequestContext } = require("./request_context.cjs");
 
 const app = express();
+
+// Correlate every response before auth/body parsing; never log request bodies.
+app.use(attachRequestContext);
 
 // ============================================================================
 // CONFIGURATION
@@ -167,7 +171,7 @@ function getCacheKey(data) {
 /**
  * Replicate handler - Best for open-source models (OOTDiffusion, IDM-VTON)
  */
-async function processWithReplicate(data, jobId) {
+async function processWithReplicate(data, jobId, requestId) {
   const backend = CONFIG.BACKENDS.REPLICATE;
   const modelKey = data.category === "dresses" ? "ootdiffusion" : "idmVton";
   const modelVersion = backend.models[modelKey];
@@ -217,6 +221,7 @@ async function processWithReplicate(data, jobId) {
     id: jobId,
     status: "processing",
     backend: "replicate",
+    requestId,
     predictionId: prediction.id,
     createdAt: Date.now(),
     result: null,
@@ -229,7 +234,7 @@ async function processWithReplicate(data, jobId) {
 /**
  * Fal.ai handler - Fastest inference, great for production
  */
-async function processWithFalAi(data, jobId) {
+async function processWithFalAi(data, jobId, requestId) {
   const backend = CONFIG.BACKENDS.FAL_AI;
   const modelPath = backend.models.idmVton;
 
@@ -257,7 +262,8 @@ async function processWithFalAi(data, jobId) {
     id: jobId,
     status: "processing",
     backend: "falai",
-    requestId: request_id,
+    requestId,
+    providerRequestId: request_id,
     createdAt: Date.now(),
     result: null,
     error: null
@@ -272,7 +278,7 @@ async function processWithFalAi(data, jobId) {
 /**
  * RunPod handler - Cheapest GPU rental for custom models
  */
-async function processWithRunPod(data, jobId) {
+async function processWithRunPod(data, jobId, requestId) {
   const backend = CONFIG.BACKENDS.RUNPOD;
 
   const response = await axios.post(
@@ -299,6 +305,7 @@ async function processWithRunPod(data, jobId) {
     id: jobId,
     status: "processing",
     backend: "runpod",
+    requestId,
     jobId: id,
     createdAt: Date.now(),
     result: null,
@@ -354,7 +361,7 @@ async function pollFalAiResult(jobId, requestId) {
         }
       }
     } catch (error) {
-      console.error(`Fal.ai poll error for ${jobId}:`, error.message);
+      console.error(`Fal.ai poll error requestId=${jobQueue.get(jobId)?.requestId || "unknown"} type=${error.name || "Error"}`);
     }
   }, 2000);
 }
@@ -403,7 +410,7 @@ async function pollRunPodResult(jobId, runpodJobId) {
         }
       }
     } catch (error) {
-      console.error(`RunPod poll error for ${jobId}:`, error.message);
+      console.error(`RunPod poll error requestId=${jobQueue.get(jobId)?.requestId || "unknown"} type=${error.name || "Error"}`);
     }
   }, 3000);
 }
@@ -502,19 +509,19 @@ app.post("/tryon", requireApiToken, rateLimit, async (req, res) => {
         if (!CONFIG.BACKENDS.REPLICATE.enabled) {
           return res.status(503).json({ error: "Replicate not configured" });
         }
-        externalId = await processWithReplicate(req.body, jobId);
+        externalId = await processWithReplicate(req.body, jobId, req.requestId);
         break;
       case "falai":
         if (!CONFIG.BACKENDS.FAL_AI.enabled) {
           return res.status(503).json({ error: "Fal.ai not configured" });
         }
-        externalId = await processWithFalAi(req.body, jobId);
+        externalId = await processWithFalAi(req.body, jobId, req.requestId);
         break;
       case "runpod":
         if (!CONFIG.BACKENDS.RUNPOD.enabled) {
           return res.status(503).json({ error: "RunPod not configured" });
         }
-        externalId = await processWithRunPod(req.body, jobId);
+        externalId = await processWithRunPod(req.body, jobId, req.requestId);
         break;
       default:
         return res.status(400).json({ error: `Unknown backend: ${backendName}` });
@@ -523,6 +530,7 @@ app.post("/tryon", requireApiToken, rateLimit, async (req, res) => {
     const submittedJob = jobQueue.get(jobId);
     if (submittedJob) {
       submittedJob.cacheKey = cacheKey;
+      submittedJob.requestId = req.requestId;
       jobQueue.set(jobId, submittedJob);
     }
 
@@ -531,13 +539,15 @@ app.post("/tryon", requireApiToken, rateLimit, async (req, res) => {
       status: "processing",
       backend: backendName,
       externalId,
+      requestId: req.requestId,
       checkStatusUrl: `/status/${jobId}`
     });
 
   } catch (error) {
-    console.error("Try-on submission failed:", error.message);
+    console.error(`Try-on submission failed requestId=${req.requestId} type=${error.name || "Error"}`);
     res.status(500).json({
-      error: "Try-on submission failed"
+      error: "Try-on submission failed",
+      requestId: req.requestId
     });
   } finally {
     if (submissionReserved) activeSubmissions = Math.max(0, activeSubmissions - 1);
@@ -558,6 +568,7 @@ app.get("/status/:jobId", requireApiToken, rateLimit, (req, res) => {
 
   const response = {
     jobId: job.id,
+    requestId: job.requestId || null,
     status: job.status,
     backend: job.backend,
     createdAt: job.createdAt,
