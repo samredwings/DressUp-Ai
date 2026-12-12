@@ -1,4 +1,52 @@
-AULT_PAIRING_SERVER = BuildConfig.PAIRING_SERVER
+package com.example.engine.autocolab
+
+import android.content.Context
+import com.example.dressup.BuildConfig
+import android.content.Intent
+import android.net.Uri
+import android.util.Log
+import androidx.browser.customtabs.CustomTabsIntent
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * AUTO-COLAB MANAGER
+ *
+ * Handles the entire "one-tap" Google Colab free GPU setup:
+ *
+ * FLOW:
+ * 1. User taps "Connect Free GPU" button
+ * 2. App generates a cryptographically random 256-bit pairing token
+ * 3. App opens Colab in browser with pre-loaded notebook + pairing code
+ * 4. User clicks "Run All" in Colab (one button click)
+ * 5. Colab notebook auto-starts, creates ngrok tunnel
+ * 6. Colab notebook POSTS ngrok URL to pairing server with the pairing code
+ * 7. App polls the pairing server every 3 seconds
+ * 8. When URL is received, app auto-configures the backend
+ * 9. User sees "Connected!" and can start using AI try-on
+ *
+ * The user only does: Tap button -> Click Run All in Colab -> Wait ~2 min -> Done
+ *
+ * PAIRING SERVER:
+ * Uses the Deno Deploy service in server/pairing_server.js. Status checks use
+ * a bearer header, and the returned tunnel URL is validated before use.
+ *
+ * COST: $0 for everything
+ */
+class AutoColabManager(private val context: Context) {
+
+    companion object {
+        private const val TAG = "AutoColabManager"
+
+        // Pairing service origin is configured at build time; do not ship a dead default.
+        private val DEFAULT_PAIRING_SERVER = BuildConfig.PAIRING_SERVER
 
         // GitHub-hosted notebook URL (public repo)
         // The notebook is hosted on GitHub and opened via Colab
@@ -268,17 +316,13 @@ AULT_PAIRING_SERVER = BuildConfig.PAIRING_SERVER
         }
     }
 
-    /**
-     * Acknowledge a result only after the app has received and validated it.
-     * A failed ack is harmless: the server retains the result until expiry, so a
-     * later status read can recover from a lost HTTP response.
-     */
+    /** Acknowledge only after the endpoint has been received and validated. */
     private fun acknowledgeRegistration(pairingServerUrl: String, pairingCode: String) {
         try {
             val request = Request.Builder()
                 .url("${pairingServerUrl.removeSuffix("/")}/ack")
                 .header("Authorization", "Bearer $pairingCode")
-                .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                 .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
             okHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
