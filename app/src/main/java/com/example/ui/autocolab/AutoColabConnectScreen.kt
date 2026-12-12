@@ -1,4 +1,94 @@
-  gpuName = currentState.gpuName,
+package com.example.ui.autocolab
+
+import androidx.compose.animation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.engine.autocolab.AutoColabManager
+import kotlinx.coroutines.launch
+
+/**
+ * ONE-TAP GOOGLE COLAB FREE GPU CONNECTION SCREEN
+ *
+ * User flow:
+ * 1. User taps "Connect Free GPU" button
+ * 2. App generates pairing code, opens Colab in browser
+ * 3. User clicks "Run All" in Colab (one button)
+ * 4. App auto-detects connection, shows "Connected!"
+ * 5. User can now use photorealistic AI try-on
+ *
+ * The user does NOT need to:
+ * - Copy/paste any URLs
+ * - Know what ngrok is
+ * - Configure anything manually
+ * - Understand the technical setup
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AutoColabConnectScreen(
+    autoColabManager: AutoColabManager,
+    onConnected: () -> Unit,
+    onBack: () -> Unit
+) {
+    val state by autoColabManager.state.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Free GPU Connection") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .padding(24.dp)
+                .fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)
+        ) {
+            when (val currentState = state) {
+                is AutoColabManager.ConnectionState.Idle -> {
+                    IdleContent(
+                        onConnect = {
+                            scope.launch {
+                                autoColabManager.startConnectionFlow()
+                            }
+                        }
+                    )
+                }
+
+                is AutoColabManager.ConnectionState.GeneratingCode -> {
+                    GeneratingCodeContent()
+                }
+
+                is AutoColabManager.ConnectionState.AwaitingColab -> {
+                    AwaitingColabContent(
+                        timeElapsed = currentState.timeElapsedSeconds,
+                        onCancel = { autoColabManager.cancelConnection() }
+                    )
+                }
+
+                is AutoColabManager.ConnectionState.PollingForUrl -> {
+                    PollingContent()
+                }
+
+                is AutoColabManager.ConnectionState.Connected -> {
+                    ConnectedContent(
+                        endpointUrl = currentState.endpointUrl,
+                        gpuName = currentState.gpuName,
                         onContinue = onConnected
                     )
                 }
