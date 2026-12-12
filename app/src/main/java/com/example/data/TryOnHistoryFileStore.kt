@@ -34,4 +34,24 @@ internal class TryOnHistoryFileStore(historyDirectory: File) {
 
     fun deleteResultFile(uriString: String): Boolean =
         resolveResultFile(uriString)?.let { it.isFile && it.delete() } ?: false
+
+    /** Deletes only direct child files owned by this history store. */
+    fun deleteAll(): Int {
+        val root = directory.canonicalFile
+        if (!root.isDirectory) return 0
+        var deleted = 0
+        root.listFiles()?.forEach { candidate ->
+            val canonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return@forEach
+            if (canonical.parentFile == root && canonical.isFile) {
+                if (!canonical.delete() && canonical.exists()) {
+                    throw IllegalStateException("Could not delete a managed try-on result")
+                }
+                deleted++
+            }
+        }
+        if (root.exists() && !root.delete()) {
+            throw IllegalStateException("Could not remove the try-on history directory")
+        }
+        return deleted
+    }
 }
