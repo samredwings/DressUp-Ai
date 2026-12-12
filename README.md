@@ -47,6 +47,16 @@ Set all four, or leave all four unset. A partial configuration intentionally fai
 - `gradle/` — version catalog and wrapper properties
 - `integrations/COM3D2.UndressUtil/` — upstream COM3D2 game plugin submodule; see [COM3D2_UNDRESSUTIL_INTEGRATION.md](COM3D2_UNDRESSUTIL_INTEGRATION.md)
 
+## Personal non-commercial use and model evaluation
+
+This repository is being completed for personal, non-commercial use. Non-commercial status does not override each model, checkpoint, or dataset licence. In particular, DensePose is CC BY-NC 4.0 (retain attribution), while the DressCode dataset licence is restricted to non-commercial academic research, teaching and publication by an accredited not-for-profit academic institution; ordinary private experimentation is not automatically covered. The released Leffa checkpoint carries MIT repository metadata, but the full training-data rights chain remains unresolved. Do not download the DressCode dataset or redistribute restricted assets unless the applicable terms explicitly allow it. See [MODEL_LICENSES.md](server/MODEL_LICENSES.md).
+
+The Leffa runtime now reapplies semantic face/hair/accessory/shoe protection and OpenPose-derived hand protection after the upstream mask helper, so later morphology cannot reopen those pixels. `server/eval_masks.py` evaluates mask IoU and identity-preservation rate against a private, consented holdout. Synthetic tests validate the evaluator only; real holdout evaluation is still required. Keep personal photos, consent records, and evaluation masks outside Git.
+
+## Garment alignment evaluation
+
+`server/garment_alignment.py` implements a validated inverse thin-plate-spline experiment with canonical landmark order, visibility/bounds checks, and a baseline fallback outside the control-point hull. The Leffa model already performs learned flow-field alignment, so the TPS helper is deliberately not injected into its inference path without corpus evidence. `server/eval_warp.py` compares boundary IoU and pattern distortion against baseline; see [ALIGNMENT_EVALUATION.md](server/ALIGNMENT_EVALUATION.md). Keep all real-person photos and annotations in the ignored local `eval/warp-corpus/` directory.
+
 ## Important release notes
 
 - The Colab notebook is included at `server/DressUp_TryOn_Backend.ipynb`. It requires a CUDA runtime, a first-run Detectron2 build, roughly 8.2 GB of Leffa weights/assets, and an ngrok authtoken. The app waits up to 45 minutes for first-time setup; the notebook checks pairing-service health before model downloads and checks the public tunnel before registration. The Kaggle notebook remains a separate integration and must be kept in sync independently.
@@ -62,3 +72,4 @@ Set all four, or leave all four unset. A partial configuration intentionally fai
 ## COM3D2.UndressUtil
 
 UndressUtil is a separate BepInEx/Unity C# plugin and cannot be loaded by the Android app. Its upstream source is pinned as a submodule under `integrations/COM3D2.UndressUtil/`; see [COM3D2_UNDRESSUTIL_INTEGRATION.md](COM3D2_UNDRESSUTIL_INTEGRATION.md) for build and installation details.
+
