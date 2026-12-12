@@ -64,7 +64,10 @@ jobs:
       - name: Run unit tests and assemble debug APK
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
 
+      # Avoid exhausting repository artifact storage on every main push.
+      # Dispatch manually when a shareable debug APK is actually needed.
       - name: Upload debug APK
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: dressup-ai-debug-apk
