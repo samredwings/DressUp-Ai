@@ -154,9 +154,10 @@ class ModelManager(private val context: Context) {
             SEGMENTATION_MODEL_FILE_NAME -> modelArtifactFor("mediapipe_segmentation")
             else -> null
         } ?: return false
-        return isValidModelArtifact(
-            File(modelsDir, fileName), artifact.expectedBytes, artifact.maxBytes, artifact.sha256
-        )
+        val file = File(modelsDir, fileName)
+        val valid = isValidModelArtifact(file, artifact.expectedBytes, artifact.maxBytes, artifact.sha256)
+        if (valid) file.setLastModified(System.currentTimeMillis())
+        return valid
     }
 
     fun getModelPath(fileName: String): String? {
