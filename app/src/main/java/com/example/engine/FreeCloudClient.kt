@@ -98,6 +98,16 @@ class FreeCloudClient(private val context: Context) {
         kaggleAccessToken = null
     }
 
+    /** Removes all in-memory remote endpoints and credentials during local-data deletion. */
+    fun clearAllCredentials() {
+        ngrokEndpoint = null
+        huggingFaceToken = null
+        colabEndpoint = null
+        kaggleEndpoint = null
+        colabAccessToken = null
+        kaggleAccessToken = null
+    }
+
     /**
      * Returns which backends are currently configured and available.
      */
