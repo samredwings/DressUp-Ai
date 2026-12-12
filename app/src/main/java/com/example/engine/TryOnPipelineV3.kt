@@ -166,23 +166,32 @@ class TryOnPipelineV3(
         missingModels.forEachIndexed { index, modelName ->
             var downloaded = false
             var downloadError: String? = null
-            modelManager.downloadModel(modelName).collect { progress ->
-                when (progress) {
-                    is ModelManager.DownloadProgress.Starting -> {
-                        emit(TryOnState.Preprocessing("Downloading on-device AI model ${index + 1}/${missingModels.size}", 0.18f))
+            for (attempt in 1..ModelManager.MAX_MODEL_DOWNLOAD_ATTEMPTS) {
+                downloaded = false
+                downloadError = null
+                modelManager.downloadModel(modelName).collect { progress ->
+                    when (progress) {
+                        is ModelManager.DownloadProgress.Starting -> {
+                            val retryLabel = if (attempt > 1) " (retry $attempt/${ModelManager.MAX_MODEL_DOWNLOAD_ATTEMPTS})" else ""
+                            emit(TryOnState.Preprocessing("Downloading on-device AI model ${index + 1}/${missingModels.size}$retryLabel", 0.18f))
+                        }
+                        is ModelManager.DownloadProgress.Progress -> {
+                            val baseProgress = 0.18f + (index * 0.035f)
+                            val progressFraction = progress.percent / 1000f
+                            emit(TryOnState.Preprocessing("Downloading on-device AI model ${index + 1}/${missingModels.size}: ${progress.percent}%", (baseProgress + progressFraction).coerceAtMost(0.25f)))
+                        }
+                        is ModelManager.DownloadProgress.Success -> downloaded = true
+                        is ModelManager.DownloadProgress.Error -> downloadError = progress.message
                     }
-                    is ModelManager.DownloadProgress.Progress -> {
-                        val baseProgress = 0.18f + (index * 0.035f)
-                        val progressFraction = progress.percent / 1000f
-                        emit(TryOnState.Preprocessing("Downloading on-device AI model ${index + 1}/${missingModels.size}: ${progress.percent}%", (baseProgress + progressFraction).coerceAtMost(0.25f)))
-                    }
-                    is ModelManager.DownloadProgress.Success -> downloaded = true
-                    is ModelManager.DownloadProgress.Error -> downloadError = progress.message
+                }
+                if (downloaded) break
+                if (ModelManager.shouldRetryModelDownload(attempt)) {
+                    emit(TryOnState.Preprocessing("Model download failed; retrying once before using local preview", 0.24f))
                 }
             }
             if (!downloaded) {
                 Log.w(TAG, "On-device model download failed for $modelName: ${downloadError ?: "no success signal"}")
-                emit(TryOnState.Preprocessing("On-device model download failed; using lightweight processing", 0.25f))
+                emit(TryOnState.Preprocessing("On-device AI model unavailable; using the clearly labelled lightweight local preview", 0.25f))
                 return false
             }
         }
@@ -228,6 +237,9 @@ class TryOnPipelineV3(
             if (!preferCloud && capability.hardwareSupportsMode2 && !capability.modelsAvailable) {
                 if (ensureRequiredModels { state -> emit(state) }) {
                     initializeMediaPipe()
+                    if (poseLandmarker == null || imageSegmenter == null) {
+                        emit(TryOnState.Preprocessing("On-device AI models downloaded but could not initialize; using the clearly labelled local preview", 0.25f))
+                    }
                 }
                 capability = deviceProfiler.getDeviceCapability()
             }
@@ -240,8 +252,11 @@ class TryOnPipelineV3(
                 DeviceProfiler.ProcessingMode.ULTRA_LIGHT
             }
             Log.d(TAG, "Device: $capability, MediaPipe ready: $mediaPipeReady, Mode: $mode")
+            if (!preferCloud && mode != DeviceProfiler.ProcessingMode.ON_DEVICE_AI) {
+                emit(TryOnState.Preprocessing("On-device AI is unavailable; using the clearly labelled lightweight local preview", 0.28f))
+            }
 
-            emit(TryOnState.Preprocessing("Preparing images", 0.25f))
+            emit(TryOnState.Preprocessing("Preparing images", 0.30f))
 
             val output = when {
                 preferCloud -> {
