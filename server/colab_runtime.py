@@ -1,4 +1,3 @@
-310
 """Garment-conditioned Colab runtime for DressUp-AI.
 
 The API layer is intentionally separate from model startup so it can be tested
