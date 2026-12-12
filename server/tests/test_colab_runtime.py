@@ -10,6 +10,7 @@ from colab_runtime import (
     decode_image_data_uri,
     LeffaDressCodePredictor,
     patch_leffa_checkpoint_loading,
+    protect_identity_regions,
 )
 
 
@@ -139,6 +140,36 @@ class ColabRuntimeTests(unittest.TestCase):
             self.assertIn("weights_only=True", patched)
             patch_leffa_checkpoint_loading(source)
             self.assertEqual(source.read_text(encoding="utf-8"), patched)
+
+
+    def test_identity_regions_are_reapplied_after_mask_generation(self):
+        import numpy as np
+
+        parsed = np.zeros((512, 384), dtype=np.uint8)
+        parsed[20:40, 20:40] = 2   # hair
+        parsed[50:80, 50:80] = 11  # head/face
+        parsed[100:150, 100:180] = 14  # arm class including hand extension
+        mask = Image.new("L", (384, 512), 255)
+        points = np.zeros((18, 2), dtype=np.float32)
+        points[2] = (80, 90)   # right shoulder
+        points[3] = (90, 95)   # right elbow
+        points[4] = (100, 100) # right wrist
+        points[5] = (220, 90)  # left shoulder
+        points[6] = (210, 95)  # left elbow
+        points[7] = (200, 100) # left wrist
+        result = protect_identity_regions(mask, parsed, {"pose_keypoints_2d": points.reshape(-1).tolist()})
+        array = np.asarray(result)
+        self.assertEqual(array[25, 25], 0)
+        self.assertEqual(array[60, 60], 0)
+        self.assertEqual(array[145, 140], 0)  # hand pixels outside the arm corridor
+        self.assertEqual(array[300, 300], 255)
+
+    def test_identity_protection_fails_closed_when_no_wrist_is_visible(self):
+        import numpy as np
+        parsed = np.zeros((512, 384), dtype=np.uint8)
+        with self.assertRaisesRegex(ValueError, "visible wrist"):
+            protect_identity_regions(Image.new("L", (384, 512), 255), parsed,
+                                     {"pose_keypoints_2d": [0.0] * 54})
 
 
 if __name__ == "__main__":
