@@ -33,4 +33,7 @@ interface ModelCacheDao {
 
     @Query("DELETE FROM model_cache WHERE modelName = :name")
     suspend fun deleteByName(name: String)
+
+    @Query("DELETE FROM model_cache")
+    suspend fun deleteAll()
 }
