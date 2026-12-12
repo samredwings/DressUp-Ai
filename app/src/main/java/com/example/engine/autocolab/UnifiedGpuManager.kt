@@ -525,6 +525,13 @@ class UnifiedGpuManager(
         kaggleManager.reset()
     }
 
+    /** Clears saved backend endpoints and in-memory tokens as part of user data deletion. */
+    fun clearAllLocalConfiguration() {
+        reset()
+        selfHostedManager.clearEndpoint()
+        freeCloudClient.clearAllCredentials()
+    }
+
     fun cancel() {
         colabManager.cancelConnection()
         kaggleManager.cancelConnection()
