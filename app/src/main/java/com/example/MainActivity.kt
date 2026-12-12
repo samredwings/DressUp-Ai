@@ -97,7 +97,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onHistory = { navController.navigate("history") },
                             onCategorySelected = { viewModel.selectCategory(it) },
-                            onResetTryOn = { viewModel.resetTryOn() }
+                            onResetTryOn = { viewModel.resetTryOn() },
+                            onDeleteAllLocalData = { viewModel.deleteAllLocalData() }
                         )
                     }
 
