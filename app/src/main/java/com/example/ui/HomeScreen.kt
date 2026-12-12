@@ -67,7 +67,8 @@ fun HomeScreen(
     onSaveGarmentToWardrobe: (String, String, String) -> Unit,
     onHistory: () -> Unit,
     onCategorySelected: (String) -> Unit,
-    onResetTryOn: () -> Unit
+    onResetTryOn: () -> Unit,
+    onDeleteAllLocalData: () -> Unit
 ) {
     val scrollState = rememberScrollState()
     var selectedCategory by remember { mutableStateOf(uiState.selectedCategory) }
@@ -77,6 +78,8 @@ fun HomeScreen(
     var savedToWardrobe by rememberSaveable { mutableStateOf(false) }
     var selectedTryOnCategory by remember { mutableStateOf(GarmentCategory.DRESS) }
     var useHostedTryOn by rememberSaveable { mutableStateOf(false) }
+    var hostedConsentGiven by remember { mutableStateOf(false) }
+    var showDeleteDataDialog by rememberSaveable { mutableStateOf(false) }
     var showGarmentCategoryMenu by remember { mutableStateOf(false) }
     var selectedPersonImage by remember { mutableStateOf<Bitmap?>(null) }
     var selectedGarmentImage by remember { mutableStateOf<Bitmap?>(null) }
@@ -95,10 +98,12 @@ fun HomeScreen(
                 selectedPersonImage = null
                 personImageError = null
                 selectedPersonUri = uri
+                hostedConsentGiven = false
             } else {
                 selectedGarmentImage = null
                 garmentImageError = null
                 selectedGarmentUri = uri
+                hostedConsentGiven = false
             }
         }
     }
@@ -145,6 +150,9 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showDeleteDataDialog = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete all local data")
+                    }
                     IconButton(onClick = onConnectGpu) {
                         BadgedBox(
                             badge = {
@@ -182,6 +190,11 @@ fun HomeScreen(
                     .verticalScroll(scrollState)
                     .fillMaxSize()
             ) {
+                uiState.errorMessage?.let { message ->
+                    Text(message, color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                }
                 HeroBanner(onTryOn = { showTryOnDialog = true })
 
                 CategoryChips(
@@ -270,6 +283,37 @@ fun HomeScreen(
         }
     }
 
+    if (showDeleteDataDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDataDialog = false },
+            title = { Text("Delete all local data?") },
+            text = {
+                Text(
+                    "This removes saved try-on history and results, wardrobe entries, downloaded AI models, cached files, saved backend endpoints and photo access grants from this device. It cannot erase copies already sent to Google Colab, Kaggle, Hugging Face or another configured provider."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteDataDialog = false
+                    selectedPersonImage = null
+                    selectedGarmentImage = null
+                    selectedPersonUri = null
+                    selectedGarmentUri = null
+                    personImageError = null
+                    garmentImageError = null
+                    hostedConsentGiven = false
+                    useHostedTryOn = false
+                    showTryOnDialog = false
+                    showResultDialog = false
+                    onDeleteAllLocalData()
+                }) { Text("Delete local data") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDataDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showTryOnDialog) {
         AlertDialog(
             onDismissRequest = { showTryOnDialog = false },
@@ -355,31 +399,42 @@ fun HomeScreen(
                             Text("Hosted AI (optional)", style = MaterialTheme.typography.labelLarge)
                             Text(
                                 if (useHostedTryOn) {
-                                    "Experimental remote processing; both selected photos are uploaded."
+                                    "Remote processing is enabled. Both selected photos leave this device."
                                 } else {
-                                    "Off by default. Uses the local preview."
+                                    "Off by default. Local preview keeps selected photos on this device."
                                 },
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                         Switch(
                             checked = useHostedTryOn,
-                            onCheckedChange = { useHostedTryOn = it }
+                            onCheckedChange = {
+                                useHostedTryOn = it
+                                hostedConsentGiven = false
+                            }
                         )
                     }
                     if (useHostedTryOn) {
                         Text(
-                            "The configured service may process or temporarily store these images. Continue only if you consent; result quality varies.",
+                            "Both photos are sent over HTTPS to the connected GPU service you selected (your PC, Google Colab, Kaggle, or Hugging Face). If routed through a hosted API, its configured provider may also process them. Provider regions and retention are controlled by those services, not this app; DressUp cannot delete provider-side copies. The local result is retained for up to 30 days.",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = hostedConsentGiven, onCheckedChange = { hostedConsentGiven = it })
+                            Text(
+                                "I understand and consent to sending both selected photos to the connected remote service.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                 }
             },
             confirmButton = {
                 Button(
                     enabled = selectedPersonImage != null && selectedGarmentImage != null &&
-                        selectedPersonUri != null && selectedGarmentUri != null,
+                        selectedPersonUri != null && selectedGarmentUri != null &&
+                        (!useHostedTryOn || hostedConsentGiven),
                     onClick = {
                         val person = selectedPersonImage
                         val garment = selectedGarmentImage
