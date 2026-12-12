@@ -60,10 +60,10 @@ class SelfHostedManager(private val context: Context) {
             ?: return@withContext null
 
         if (isServerActive(savedEndpoint)) {
-            Log.d(TAG, "Self-hosted server detected: $savedEndpoint")
+            Log.d(TAG, "Self-hosted server detected")
             savedEndpoint
         } else {
-            Log.d(TAG, "Saved endpoint not responding: $savedEndpoint")
+            Log.d(TAG, "Saved self-hosted endpoint is not responding")
             null
         }
     }
@@ -120,7 +120,7 @@ class SelfHostedManager(private val context: Context) {
             Pair(false, "Server responded but not ready: HTTP ${response.code}")
 
         } catch (e: Exception) {
-            Log.w(TAG, "Endpoint test failed: ${e.message}")
+            Log.w(TAG, "Endpoint test failed (${e.javaClass.simpleName})")
             Pair(false, e.message ?: "Connection failed")
         }
     }
