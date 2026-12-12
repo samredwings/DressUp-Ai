@@ -125,6 +125,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
 
+    // Keep annotation processors able to read metadata emitted by the pinned Kotlin compiler.
+    kapt(libs.kotlin.metadata.jvm)
+
     // Room
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
