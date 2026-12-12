@@ -1,8 +1,10 @@
 package com.example.ui
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.util.Log
+import java.io.File
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.TryOnHistoryFileStore
@@ -10,6 +12,7 @@ import com.example.data.createTryOnHistoryEntity
 import com.example.data.createWardrobeItemEntity
 import com.example.data.GarmentCategory
 import com.example.data.TryOnHistoryDao
+import com.example.data.ModelCacheDao
 import com.example.data.WardrobeDao
 import com.example.data.WardrobeItemEntity
 import com.example.engine.TryOnPipelineV3
@@ -18,6 +21,8 @@ import com.example.engine.autocolab.UnifiedGpuManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,6 +46,7 @@ class TryOnViewModel @Inject constructor(
     private val pipeline: TryOnPipelineV3,
     private val wardrobeDao: WardrobeDao,
     private val historyDao: TryOnHistoryDao,
+    private val modelCacheDao: ModelCacheDao,
     private val gpuManager: UnifiedGpuManager
 ) : ViewModel() {
 
@@ -163,6 +169,62 @@ class TryOnViewModel @Inject constructor(
 
     fun disconnectGpu() {
         gpuManager.reset()
+    }
+
+    /** Delete all locally retained try-on, wardrobe, model-cache and backend configuration data. */
+    fun deleteAllLocalData() {
+        val activeTryOn = tryOnJob
+        activeTryOn?.cancel()
+        tryOnJob = null
+        viewModelScope.launch {
+            try {
+                activeTryOn?.join()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.persistedUriPermissions.toList().forEach { permission ->
+                        val flags = (if (permission.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                            (if (permission.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+                        if (flags != 0) {
+                            try {
+                                context.contentResolver.releasePersistableUriPermission(permission.uri, flags)
+                            } catch (_: SecurityException) {
+                                // The subsequent persisted-grant check turns an incomplete wipe into a visible error.
+                            }
+                        }
+                    }
+                    if (context.contentResolver.persistedUriPermissions.isNotEmpty()) {
+                        throw IllegalStateException("Some selected-photo access grants could not be released")
+                    }
+                    historyImageStore.deleteAll()
+                    historyDao.deleteAll()
+                    wardrobeDao.deleteAll()
+                    modelCacheDao.deleteAll()
+                    val modelsDirectory = File(context.filesDir, "models")
+                    if (modelsDirectory.exists() && !modelsDirectory.deleteRecursively()) {
+                        throw IllegalStateException("Could not delete downloaded model files")
+                    }
+                    context.cacheDir.listFiles()?.forEach { cacheEntry ->
+                        if (cacheEntry.exists() && !cacheEntry.deleteRecursively()) {
+                            throw IllegalStateException("Could not delete an app cache entry")
+                        }
+                    }
+                    listOf("wardrobe", "model_prefs", "selfhosted_prefs").forEach { name ->
+                        if (!context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()) {
+                            throw IllegalStateException("Could not clear local preferences")
+                        }
+                    }
+                    pipeline.clearRemoteCredentials()
+                    gpuManager.clearAllLocalConfiguration()
+                }
+                pipeline.cleanup()
+                _tryOnState.value = TryOnState.Idle
+                _uiState.value = _uiState.value.copy(errorMessage = null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("TryOnViewModel", "Local data deletion did not complete", error)
+                _uiState.value = _uiState.value.copy(errorMessage = "Could not delete all local data. Please retry.")
+            }
+        }
     }
 
     fun getGpuManager(): UnifiedGpuManager = gpuManager
