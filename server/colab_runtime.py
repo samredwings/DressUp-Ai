@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageDraw, ImageFilter, ImageOps, UnidentifiedImageError
 
 ALLOWED_CATEGORIES = frozenset({"upper_body", "lower_body", "dresses"})
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
@@ -47,6 +47,88 @@ def decode_image_data_uri(value: str) -> Image.Image:
             return ImageOps.exif_transpose(decoded).convert("RGB")
     except (UnidentifiedImageError, OSError) as exc:
         raise ValueError("Invalid image file") from exc
+
+
+def protect_identity_regions(mask: Image.Image, parsed: Any, keypoints: dict[str, Any],
+                             category: str = "upper_body") -> Image.Image:
+    """Re-assert semantic identity protection after the upstream mask morphology.
+
+    Leffa's DressCode parser labels face/head, hair, accessories and shoes. The
+    parser has no dedicated hand class, so for upper-body/dress replacement we
+    reproduce its OpenPose arm-corridor convention and protect arm pixels beyond
+    that corridor as hands. For lower-body replacement all arm pixels are fixed.
+    The mask convention is white=replace, black=preserve.
+    """
+    import numpy as np
+
+    if category not in ALLOWED_CATEGORIES:
+        raise ValueError("Unsupported garment category for identity protection")
+    mask_array = np.asarray(mask.convert("L")).copy()
+    if mask_array.ndim != 2 or mask_array.size == 0:
+        raise ValueError("Invalid replacement mask")
+
+    if hasattr(parsed, "detach"):
+        parsed = parsed.detach().cpu().numpy()
+    labels = np.asarray(parsed)
+    labels = np.squeeze(labels)
+    if labels.ndim != 2:
+        raise ValueError("Person parser must return a two-dimensional class map")
+    if labels.shape != mask_array.shape:
+        labels_image = Image.fromarray(labels.astype(np.uint8), mode="L")
+        labels = np.asarray(labels_image.resize((mask_array.shape[1], mask_array.shape[0]),
+                                                Image.Resampling.NEAREST))
+
+    # Verified Leffa ATR/LIP class indices: hat=1, hair=2, sunglasses=3,
+    # shoes=9/10, head/face=11, bag=16, scarf=17, neck=18.
+    protected = np.isin(labels, (1, 2, 3, 9, 10, 11, 16, 17, 18))
+    arms = np.isin(labels, (14, 15))
+    if category == "lower_body":
+        protected |= arms
+    else:
+        pose_values = keypoints.get("pose_keypoints_2d") if isinstance(keypoints, dict) else None
+        if pose_values is None:
+            raise ValueError("OpenPose wrist landmarks are required to protect hands")
+        points = np.asarray(pose_values, dtype=np.float32).reshape((-1, 2))
+        if len(points) < 8:
+            raise ValueError("OpenPose did not return the required wrist landmarks")
+        height, width = mask_array.shape
+        scale = height / 512.0
+        points = points * scale
+        wrist_right, wrist_left = points[4], points[7]
+        right_visible = bool(np.isfinite(wrist_right).all() and wrist_right[0] > 1 and
+                             wrist_right[1] > 1 and wrist_right[0] < width and wrist_right[1] < height)
+        left_visible = bool(np.isfinite(wrist_left).all() and wrist_left[0] > 1 and
+                            wrist_left[1] > 1 and wrist_left[0] < width and wrist_left[1] < height)
+        if not (right_visible or left_visible):
+            raise ValueError("At least one visible wrist is required to protect hands")
+
+        stroke = Image.new("L", (width, height), 0)
+        draw = ImageDraw.Draw(stroke)
+        shoulder_right, elbow_right = points[2], points[3]
+        shoulder_left, elbow_left = points[5], points[6]
+        # Match the official Leffa arm corridor while tolerating an occluded wrist.
+        if not right_visible:
+            path = [wrist_left, elbow_left, shoulder_left, shoulder_right]
+        elif not left_visible:
+            path = [shoulder_left, shoulder_right, elbow_right, wrist_right]
+        else:
+            path = [wrist_left, elbow_left, shoulder_left, shoulder_right, elbow_right, wrist_right]
+        valid_path = [(float(x), float(y)) for x, y in path
+                      if np.isfinite((x, y)).all() and 1 < x < width and 1 < y < height]
+        if len(valid_path) < 2:
+            raise ValueError("OpenPose arm landmarks are invalid; refusing an unprotected mask")
+        draw.line(valid_path, fill=255, width=max(3, int(round(30 * scale))), joint="curve")
+        dilation_size = 10 if height > 512 else (5 if height > 256 else 3)
+        for _ in range(5):
+            stroke = stroke.filter(ImageFilter.MaxFilter(dilation_size if dilation_size % 2 else dilation_size + 1))
+        arm_corridor = np.asarray(stroke) > 0
+        hands = np.logical_and(arms, np.logical_not(arm_corridor))
+        protected |= hands
+
+    # This is intentionally the final mask operation: no dilation, hole-fill or
+    # feathering step may re-enable a protected identity pixel afterward.
+    mask_array[protected] = 0
+    return Image.fromarray(mask_array.astype(np.uint8), mode="L")
 
 
 def encode_image_data_uri(image: Image.Image) -> str:
@@ -179,7 +261,8 @@ class LeffaDressCodePredictor:
         parsed, _ = self.parsing(person.resize((384, 512)))
         keypoints = self.openpose(person.resize((384, 512)))
         mask = self.helpers["get_agnostic_mask_dc"](parsed, keypoints, category)
-        mask = mask.resize((768, 1024))
+        mask = protect_identity_regions(mask, parsed, keypoints, category)
+        mask = mask.resize((768, 1024), Image.Resampling.NEAREST)
 
         import numpy as np
         densepose_array = self.densepose.predict_iuv(np.asarray(person))
