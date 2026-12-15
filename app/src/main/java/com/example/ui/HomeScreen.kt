@@ -416,7 +416,7 @@ fun HomeScreen(
                     }
                     if (useHostedTryOn) {
                         Text(
-                            "Both photos are sent to the connected GPU service you selected (your PC, Google Colab, Kaggle, or Hugging Face). Use HTTPS for remote endpoints. If routed through a hosted API, its configured provider may also process them. Provider regions and retention are controlled by those services, not this app; DressUp cannot delete provider-side copies. The local result is retained for up to 30 days.",
+                            "Both photos are uploaded to the public Hugging Face try-on Space by default. If you have connected your own PC, Google Colab, or Kaggle backend, that connected service is used instead. Use HTTPS for remote endpoints. Provider regions and retention are controlled by those services, not this app; DressUp cannot delete provider-side copies. The local result is retained for up to 30 days.",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )
