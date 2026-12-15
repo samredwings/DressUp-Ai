@@ -77,7 +77,7 @@ fun HomeScreen(
     var showWardrobePicker by remember { mutableStateOf(false) }
     var savedToWardrobe by rememberSaveable { mutableStateOf(false) }
     var selectedTryOnCategory by remember { mutableStateOf(GarmentCategory.DRESS) }
-    var useHostedTryOn by rememberSaveable { mutableStateOf(false) }
+    var useHostedTryOn by rememberSaveable { mutableStateOf(true) }
     var hostedConsentGiven by remember { mutableStateOf(false) }
     var showDeleteDataDialog by rememberSaveable { mutableStateOf(false) }
     var showGarmentCategoryMenu by remember { mutableStateOf(false) }
@@ -396,12 +396,12 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Hosted AI (optional)", style = MaterialTheme.typography.labelLarge)
+                            Text("AI garment replacement", style = MaterialTheme.typography.labelLarge)
                             Text(
                                 if (useHostedTryOn) {
-                                    "Remote processing is enabled. Both selected photos leave this device."
+                                    "Hosted AI is selected. Photos are sent only after you give consent below."
                                 } else {
-                                    "Off by default. Local preview keeps selected photos on this device."
+                                    "Choose Local preview to keep both selected photos on this device."
                                 },
                                 style = MaterialTheme.typography.bodySmall
                             )
