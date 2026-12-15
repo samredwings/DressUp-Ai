@@ -8,17 +8,27 @@ class HuggingFaceSpaceContractTest {
 
     @Test
     fun recognizesTheGenerateEndpointPublishedByTheTryOnSpace() {
-        assertTrue(HuggingFaceSpaceContract.supportsGeneration(setOf("/generate")))
+        assertTrue(HuggingFaceSpaceContract.supportsGeneration(setOf("/generate"), setOf("base_img", "garment_img", "workflow_choice", "mask_img"), setOf("eyewear", "footwear", "dress", "top")))
     }
 
     @Test
     fun rejectsAReachableSpaceWithoutTheExpectedGenerateEndpoint() {
-        assertFalse(HuggingFaceSpaceContract.supportsGeneration(setOf("/predict")))
+        assertFalse(HuggingFaceSpaceContract.supportsGeneration(setOf("/predict"), setOf("base_img", "garment_img", "workflow_choice"), setOf("dress", "top")))
     }
 
     @Test
     fun rejectsMissingEndpointMetadata() {
-        assertFalse(HuggingFaceSpaceContract.supportsGeneration(emptySet()))
+        assertFalse(HuggingFaceSpaceContract.supportsGeneration(emptySet(), emptySet(), emptySet()))
+    }
+
+    @Test
+    fun rejectsAnEndpointWithMismatchedInputNames() {
+        assertFalse(HuggingFaceSpaceContract.supportsGeneration(setOf("/generate"), setOf("person", "garment", "category"), setOf("dress", "top")))
+    }
+
+    @Test
+    fun rejectsAnEndpointWithoutTheWorkflowsUsedByTheApp() {
+        assertFalse(HuggingFaceSpaceContract.supportsGeneration(setOf("/generate"), setOf("base_img", "garment_img", "workflow_choice"), setOf("eyewear", "footwear")))
     }
 
     @Test
