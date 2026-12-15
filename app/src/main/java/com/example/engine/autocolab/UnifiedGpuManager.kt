@@ -109,7 +109,7 @@ class UnifiedGpuManager(
                 id = "huggingface",
                 name = "Hugging Face",
                 description = HUGGINGFACE_SPACE_DETAIL,
-                gpu = "Shared GPU",
+                gpu = "Shared queued inference",
                 dailyHours = HUGGINGFACE_SPACE_USAGE,
                 setupDifficulty = SetupDifficulty.NONE,
                 autoConnectSupported = true,
@@ -385,7 +385,7 @@ class UnifiedGpuManager(
     }
 
     private suspend fun connectHuggingFace() {
-        _state.value = UnifiedState.Connecting("Hugging Face", "Checking public try-on Space...")
+        _state.value = UnifiedState.Connecting("Hugging Face", "Validating the public try-on API contract...")
 
         val success = hfManager.testConnection()
 
@@ -393,11 +393,11 @@ class UnifiedGpuManager(
             _state.value = UnifiedState.Connected(
                 BACKENDS.first { it.id == "huggingface" },
                 HUGGINGFACE_SPACE_URL,
-                "Shared GPU"
+                "Public Space API (queued inference)"
             )
         } else {
             _state.value = UnifiedState.Failed(
-                "Hugging Face try-on Space is not responding or does not expose its generation endpoint.",
+                "Hugging Face try-on API is unavailable or its /generate inputs no longer match this app. A reachable API does not guarantee that a shared inference worker is currently available.",
                 listOf("colab", "kaggle")
             )
         }
@@ -500,7 +500,7 @@ class UnifiedGpuManager(
         return Triple(
             reachable,
             false,
-            if (reachable) null else "Hugging Face try-on Space is unavailable or has no /generate endpoint"
+            if (reachable) null else "Hugging Face try-on API is unavailable or its generation contract is incompatible"
         )
     }
 
