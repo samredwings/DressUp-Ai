@@ -9,6 +9,8 @@ import base64
 import io
 import re
 import sys
+import secrets
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -251,9 +253,14 @@ class LeffaDressCodePredictor:
                      "resize_and_center": resize_and_center},
         )
 
-    def __call__(self, person: Image.Image, garment: Image.Image, category: str) -> Image.Image:
+    def __call__(self, person: Image.Image, garment: Image.Image, category: str,
+                 seed: int | None = None) -> Image.Image:
         if category not in ALLOWED_CATEGORIES:
             raise ValueError("Unsupported garment category")
+        if seed is None:
+            seed = secrets.randbelow(2**31)
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31:
+            raise ValueError("Seed must be an integer between 0 and 2147483647")
         resize_and_center = self.helpers["resize_and_center"]
         person = resize_and_center(person.convert("RGB"), 768, 1024)
         garment = resize_and_center(garment.convert("RGB"), 768, 1024)
@@ -277,13 +284,12 @@ class LeffaDressCodePredictor:
             "mask": [mask],
             "densepose": [densepose_image],
         })
-        import secrets
         output = self.inference(
             data,
             ref_acceleration=False,
             num_inference_steps=30,
             guidance_scale=2.5,
-            seed=secrets.randbelow(2**31),
+            seed=seed,
             repaint=False,
         )
         generated = output.get("generated_image", [None])[0]
@@ -299,12 +305,21 @@ class ColabTryOnRuntime:
         if not callable(predictor):
             raise TypeError("A garment-conditioned try-on predictor is required")
         self.predictor = predictor
+        # Waitress can keep /health responsive while a single GPU inference runs.
+        # Leffa model objects are not assumed to be safe for concurrent execution.
+        self._inference_lock = threading.Lock()
 
     def process(self, person_data_uri: str, garment_data_uri: str,
-                category: str = "upper_body") -> dict[str, str]:
+                category: str = "upper_body", seed: int | None = None) -> dict[str, str | int]:
         if category not in ALLOWED_CATEGORIES:
             raise ValueError("Invalid category")
+        if seed is None:
+            seed = secrets.randbelow(2**31)
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31:
+            raise ValueError("Seed must be an integer between 0 and 2147483647")
         person = decode_image_data_uri(person_data_uri)
         garment = decode_image_data_uri(garment_data_uri)
-        generated = self.predictor(person, garment, category)
-        return {"status": "success", "image": encode_image_data_uri(generated)}
+        with self._inference_lock:
+            generated = self.predictor(person, garment, category, seed)
+        return {"status": "success", "image": encode_image_data_uri(generated), "seed": seed}
+

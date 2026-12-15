@@ -48,6 +48,16 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertIn('public_url.rstrip("/") + "/health"', tunnel_cell)
         self.assertLess(tunnel_cell.index("/health"), tunnel_cell.index('"/register"'))
 
+    def test_notebook_uses_waitress_with_health_workers_and_no_flask_dev_server(self):
+        notebook = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
+        install_source = "".join(notebook["cells"][4]["source"])
+        server_source = "".join(notebook["cells"][7]["source"])
+        self.assertIn("waitress", install_source)
+        self.assertIn("from waitress import serve", server_source)
+        self.assertIn('serve(app, host="0.0.0.0", port=7860, threads=4)', server_source)
+        self.assertNotIn("app.run(", server_source)
+        self.assertNotIn("threaded=False", server_source)
+
     def test_android_link_points_to_repository_not_missing_project(self):
         source = (ROOT / "app/src/main/java/com/example/engine/autocolab/AutoColabManager.kt").read_text(encoding="utf-8")
         self.assertIn("samredwings/DressUp-Ai/blob/main/server/DressUp_TryOn_Backend.ipynb", source)
@@ -56,3 +66,4 @@ class ColabNotebookTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

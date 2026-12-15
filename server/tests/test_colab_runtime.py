@@ -1,6 +1,8 @@
 import base64
 import io
 import unittest
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
@@ -28,13 +30,15 @@ class ColabRuntimeTests(unittest.TestCase):
     def test_person_and_selected_garment_reach_model_with_category(self):
         calls = []
 
-        def fake_predictor(person, garment, category):
-            calls.append((person.getpixel((0, 0)), garment.getpixel((0, 0)), category))
+        def fake_predictor(person, garment, category, seed):
+            calls.append((person.getpixel((0, 0)), garment.getpixel((0, 0)), category, seed))
             return Image.new("RGB", (96, 128), (180, 20, 40))
 
         runtime = ColabTryOnRuntime(fake_predictor)
         response = runtime.process(image_data_uri((10, 20, 30)), image_data_uri((70, 80, 90)), "lower_body")
-        self.assertEqual(calls, [((10, 20, 30), (70, 80, 90), "lower_body")])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][:3], ((10, 20, 30), (70, 80, 90), "lower_body"))
+        self.assertGreaterEqual(calls[0][3], 0)
         self.assertEqual(response["status"], "success")
         generated = decode_image_data_uri(response["image"])
         actual = generated.getpixel((0, 0))
@@ -46,6 +50,45 @@ class ColabRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid category"):
             runtime.process(image_data_uri(), image_data_uri(), "unknown")
         self.assertEqual(called, [])
+
+    def test_seed_is_forwarded_and_returned_without_modification(self):
+        seeds = []
+        runtime = ColabTryOnRuntime(lambda _person, _garment, _category, seed: (
+            seeds.append(seed) or Image.new("RGB", (96, 128), (1, 2, 3))
+        ))
+        result = runtime.process(image_data_uri(), image_data_uri(), "upper_body", 0)
+        self.assertEqual(seeds, [0])
+        self.assertEqual(result["seed"], 0)
+
+    def test_invalid_seed_is_rejected_before_model_call(self):
+        calls = []
+        runtime = ColabTryOnRuntime(lambda *_: calls.append(True))
+        for seed in (-1, 2**31, 1.5, True, "42"):
+            with self.subTest(seed=seed), self.assertRaisesRegex(ValueError, "Seed"):
+                runtime.process(image_data_uri(), image_data_uri(), "upper_body", seed)
+        self.assertEqual(calls, [])
+
+    def test_gpu_predictor_access_is_serialized_across_requests(self):
+        active = 0
+        maximum_active = 0
+        lock = __import__("threading").Lock()
+
+        def predictor(_person, _garment, _category, _seed):
+            nonlocal active, maximum_active
+            with lock:
+                active += 1
+                maximum_active = max(maximum_active, active)
+            time.sleep(0.04)
+            with lock:
+                active -= 1
+            return Image.new("RGB", (96, 128), (1, 2, 3))
+
+        runtime = ColabTryOnRuntime(predictor)
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            futures = [executor.submit(runtime.process, image_data_uri(), image_data_uri(), "upper_body", i)
+                       for i in range(4)]
+            [future.result() for future in futures]
+        self.assertEqual(maximum_active, 1)
 
     def test_malformed_image_payload_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -174,3 +217,4 @@ class ColabRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

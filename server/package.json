@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node index.js",
-    "check": "node --check index.js && node --check pairing_server.js && node --check pairing_server_core.mjs && node --check request_context.cjs",
+    "check": "node --check index.js && node --check pairing_server.js && node --check pairing_server_core.mjs && node --check request_context.cjs && node --check tryon_contract.cjs && node --check job_queue_core.cjs && node --check replicate_webhook_core.cjs && node --check rate_limit_core.cjs",
     "test": "node --test"
   },
   "dependencies": {

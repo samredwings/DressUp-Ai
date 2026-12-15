@@ -26,3 +26,16 @@ changes.patchgit
 /eval/holdout/
 /eval/warp-corpus/
 /eval/reports/
+
+# Generated build outputs and release credentials/artifacts
+**/build/
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
+!.env.example
+server/node_modules/
+*.log

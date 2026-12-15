@@ -19,6 +19,9 @@ Set:
 - `REPLICATE_IDMVTON_VERSION` / `REPLICATE_OOTDIFFUSION_VERSION` — exact 64-character provider version hashes; placeholder versions have intentionally been removed.
 - `FAL_KEY` — optional Fal.ai provider credential.
 - `RUNPOD_API_KEY` and `RUNPOD_ENDPOINT_ID` — optional RunPod configuration.
+- `MAX_PROCESSING_MS` — stale processing-job deadline; defaults to 900000 ms (15 minutes), bounded to 1–60 minutes.
+- `PROVIDER_REQUEST_TIMEOUT_MS` — provider HTTP timeout; defaults to 30000 ms, bounded to 5–120 seconds.
+- `TRUST_PROXY_HOPS` — number of known reverse-proxy hops in front of Express; defaults to `0` (no proxy trust). Set only to the exact trusted hop count, from 1 to 5.
 
 Never commit real values or include them in logs, screenshots, or support bundles.
 
@@ -34,4 +37,4 @@ Never commit real values or include them in logs, screenshots, or support bundle
 
 ## Remaining production work
 
-The job queue and result cache are process-local `Map` objects. They are not durable or shared across multiple replicas. Add Redis or another durable queue/cache before horizontal scaling. Add provider-specific integration tests and model version configuration before enabling production traffic.
+The job queue, prediction index, result cache, rate buckets and webhook replay IDs are process-local `Map` objects. **Deploy exactly one Express replica** until a shared durable store/queue is implemented. A restart loses active jobs and their lookup state; multi-replica deployments can return false 404s or duplicate paid work. The startup log calls out this single-replica assumption. Rate-limited responses include `Retry-After`; configure `TRUST_PROXY_HOPS` only when the exact trusted reverse-proxy chain is known. Add a shared adapter and test cross-replica delivery before horizontal scaling.

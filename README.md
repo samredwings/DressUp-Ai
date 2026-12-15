@@ -8,7 +8,7 @@ Android virtual try-on project with optional cloud notebook backends.
 - JDK 17 or newer (project bytecode target: Java 17)
 - Android SDK Platform 37 and the matching Build Tools
 - Gradle 9.6.1 (configured in `gradle/wrapper/gradle-wrapper.properties`)
-- Kotlin Gradle plugin 2.3.21
+- Kotlin Gradle plugin 2.5.0
 
 The app is configured with `minSdk 26`, `targetSdk 36`, and `compileSdk 37`. The Gradle wrapper JAR is included, so the project can be built from the repository root with `./gradlew testDebugUnitTest` or `./gradlew assembleDebug` after the Android SDK is installed.
 

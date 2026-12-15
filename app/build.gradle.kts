@@ -1,8 +1,8 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.kapt")
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.kapt)
     alias(libs.plugins.hilt.android.plugin)
 }
 
@@ -45,7 +45,6 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "HF_INFERENCE_URL", "\"https://api-inference.huggingface.co/models/\"")
         buildConfigField("String", "PAIRING_SERVER", pairingServerBuildConfig)
     }
 
@@ -166,3 +165,16 @@ kapt {
     correctErrorTypes = true
 }
 
+
+
+tasks.configureEach {
+    if (name == "packageRelease" || name == "packageReleaseBundle" || name == "signReleaseBundle") {
+        doFirst {
+            if (!releaseSigningConfigured) {
+                throw GradleException(
+                    "Release signing is mandatory. Set all four DRESSUP_RELEASE_* environment variables; unsigned release artifacts are not produced."
+                )
+            }
+        }
+    }
+}

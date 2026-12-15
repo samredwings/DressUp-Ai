@@ -81,10 +81,13 @@ def create_app(runtime: Any, pairing_token: str):
         person = payload.get("human_img")
         garment = payload.get("garment_img")
         category = payload.get("category", "upper_body")
+        seed = payload.get("seed")
         if not person or not garment:
             return jsonify({"error": "human_img and garment_img required"}), 400
+        if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31):
+            return jsonify({"error": "Seed must be an integer between 0 and 2147483647"}), 400
         try:
-            result = runtime.process(person, garment, category)
+            result = runtime.process(person, garment, category, seed)
             return jsonify(result), 200
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
@@ -93,3 +96,4 @@ def create_app(runtime: Any, pairing_token: str):
             return jsonify({"error": "Try-on inference failed; no fallback image was generated"}), 422
 
     return app
+

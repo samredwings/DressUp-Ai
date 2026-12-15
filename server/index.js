@@ -15,8 +15,16 @@ const express = require("express");
 const axios = require("axios");
 const crypto = require("crypto");
 const { attachRequestContext } = require("./request_context.cjs");
+const { normalizeCategory } = require("./tryon_contract.cjs");
+const { DEFAULT_MAX_PROCESSING_MS, reclaimStuckJobs } = require("./job_queue_core.cjs");
+const { dispatchReplicateWebhook } = require("./replicate_webhook_core.cjs");
+const { consumeRateLimit } = require("./rate_limit_core.cjs");
 
 const app = express();
+const trustProxySetting = process.env.TRUST_PROXY_HOPS || "0";
+if (!/^(0|[1-5])$/.test(trustProxySetting)) {
+  throw new Error("TRUST_PROXY_HOPS must be an integer from 0 to 5");
+}
 
 // Correlate every response before auth/body parsing; never log request bodies.
 app.use(attachRequestContext);
@@ -58,6 +66,11 @@ const CONFIG = {
 
   // Processing settings
   MAX_CONCURRENT: Math.max(1, Math.min(20, Number.parseInt(process.env.MAX_CONCURRENT || "3", 10) || 3)),
+  MAX_PROCESSING_MS: Math.max(60_000, Math.min(60 * 60 * 1000,
+    Number.parseInt(process.env.MAX_PROCESSING_MS || String(DEFAULT_MAX_PROCESSING_MS), 10) || DEFAULT_MAX_PROCESSING_MS)),
+  PROVIDER_REQUEST_TIMEOUT_MS: Math.max(5_000, Math.min(120_000,
+    Number.parseInt(process.env.PROVIDER_REQUEST_TIMEOUT_MS || "30000", 10) || 30000)),
+  TRUST_PROXY_HOPS: Number(trustProxySetting),
   RESULT_TTL_SECONDS: Math.max(60, Math.min(86400, Number.parseInt(process.env.RESULT_TTL || "3600", 10) || 3600)),
   REPLICATE_WEBHOOK_SECRET: process.env.REPLICATE_WEBHOOK_SECRET || "",
 
@@ -68,6 +81,9 @@ const CONFIG = {
   }
 };
 
+// Trust only an explicitly configured number of known reverse-proxy hops.
+app.set("trust proxy", CONFIG.TRUST_PROXY_HOPS);
+
 // ============================================================================
 // IN-MEMORY QUEUE (Replace with Redis in production)
 // ============================================================================
@@ -76,6 +92,7 @@ const jobQueue = new Map(); // jobId -> job data
 const resultCache = new Map(); // cacheKey -> { result, timestamp }
 const rateBuckets = new Map();
 const seenWebhooks = new Map();
+const predictionJobs = new Map(); // Replicate prediction ID -> local job ID
 let activeSubmissions = 0;
 
 // Retain the exact JSON bytes for Replicate webhook signature verification.
@@ -116,12 +133,12 @@ function rateLimit(req, res, next) {
   const now = Date.now();
   const ip = req.ip || req.socket.remoteAddress || "unknown";
   const bucket = rateBuckets.get(ip) || [];
-  const recent = bucket.filter(timestamp => now - timestamp < CONFIG.RATE_LIMIT.windowMs);
-  if (recent.length >= CONFIG.RATE_LIMIT.maxRequests) {
+  const decision = consumeRateLimit(bucket, now, CONFIG.RATE_LIMIT.windowMs, CONFIG.RATE_LIMIT.maxRequests);
+  rateBuckets.set(ip, decision.timestamps);
+  if (!decision.allowed) {
+    res.set("Retry-After", String(decision.retryAfterSeconds));
     return res.status(429).json({ error: "Rate limit exceeded" });
   }
-  recent.push(now);
-  rateBuckets.set(ip, recent);
   next();
 }
 
@@ -139,11 +156,14 @@ function validateTryOnBody(body) {
   if (!isBoundedImageDataUri(body.human_img) || !isBoundedImageDataUri(body.garment_img)) {
     return "human_img and garment_img must be bounded JPEG, PNG or WebP data URIs";
   }
-  if (!new Set(["upper_body", "lower_body", "dresses", "upper", "lower"]).has(body.category || "upper_body")) {
+  if (normalizeCategory(body.category) === null) {
     return "Invalid category";
   }
   if (body.num_samples !== undefined && (!Number.isInteger(body.num_samples) || body.num_samples < 1 || body.num_samples > 4)) {
     return "num_samples must be an integer between 1 and 4";
+  }
+  if (body.seed !== undefined && (!Number.isInteger(body.seed) || body.seed < 0 || body.seed >= 2 ** 31)) {
+    return "seed must be an integer between 0 and 2147483647";
   }
   if (body.garment_description !== undefined && (typeof body.garment_description !== "string" || body.garment_description.length > 500)) {
     return "garment_description is too long";
@@ -201,7 +221,7 @@ async function processWithReplicate(data, jobId, requestId) {
         category: data.category || "upper_body",
         garment_description: data.garment_description || "",
         num_samples: data.num_samples || 1,
-        seed: data.seed || Math.floor(Math.random() * 1000000)
+        seed: data.seed ?? Math.floor(Math.random() * 1000000)
       },
       webhook: webhookUrl,
       webhook_events_filter: ["completed"]
@@ -210,13 +230,18 @@ async function processWithReplicate(data, jobId, requestId) {
       headers: {
         Authorization: `Token ${backend.apiKey}`,
         "Content-Type": "application/json"
-      }
+      },
+      timeout: CONFIG.PROVIDER_REQUEST_TIMEOUT_MS
     }
   );
 
   const prediction = response.data;
+  if (typeof prediction?.id !== "string" || !prediction.id) {
+    throw new Error("Replicate returned no prediction ID");
+  }
 
-  // Store job reference
+  // Store job reference and the O(1) webhook lookup before returning to the client.
+  predictionJobs.set(prediction.id, jobId);
   jobQueue.set(jobId, {
     id: jobId,
     status: "processing",
@@ -252,7 +277,8 @@ async function processWithFalAi(data, jobId, requestId) {
       headers: {
         Authorization: `Key ${backend.apiKey}`,
         "Content-Type": "application/json"
-      }
+      },
+      timeout: CONFIG.PROVIDER_REQUEST_TIMEOUT_MS
     }
   );
 
@@ -295,7 +321,8 @@ async function processWithRunPod(data, jobId, requestId) {
       headers: {
         Authorization: `Bearer ${backend.apiKey}`,
         "Content-Type": "application/json"
-      }
+      },
+      timeout: CONFIG.PROVIDER_REQUEST_TIMEOUT_MS
     }
   );
 
@@ -321,98 +348,114 @@ async function processWithRunPod(data, jobId, requestId) {
 // POLLING HELPERS
 // ============================================================================
 
+function failProviderJob(jobId, message) {
+  const job = jobQueue.get(jobId);
+  if (!job || job.status !== "processing") return;
+  job.status = "failed";
+  job.error = message;
+  job.completedAt = Date.now();
+  jobQueue.set(jobId, job);
+}
+
 async function pollFalAiResult(jobId, requestId) {
   const backend = CONFIG.BACKENDS.FAL_AI;
   const maxAttempts = 60;
   let attempts = 0;
+  let inFlight = false;
 
   const interval = setInterval(async () => {
+    const job = jobQueue.get(jobId);
+    if (!job || job.status !== "processing") {
+      clearInterval(interval);
+      return;
+    }
+    if (inFlight) return;
+    inFlight = true;
     try {
       const response = await axios.get(
         `${backend.baseUrl}/fal-ai/idm-vton/requests/${requestId}`,
-        { headers: { Authorization: `Key ${backend.apiKey}` } }
+        { headers: { Authorization: `Key ${backend.apiKey}` }, timeout: CONFIG.PROVIDER_REQUEST_TIMEOUT_MS }
       );
-
+      attempts += 1;
       const data = response.data;
-
       if (data.images && data.images.length > 0) {
         clearInterval(interval);
-        const job = jobQueue.get(jobId);
-        if (job) {
-          job.status = "completed";
-          job.result = {
-            images: data.images,
-            seed: data.seed,
-            timesteps: data.timesteps
-          };
-          job.completedAt = Date.now();
-          jobQueue.set(jobId, job);
+        const current = jobQueue.get(jobId);
+        if (current && current.status === "processing") {
+          current.status = "completed";
+          current.result = { images: data.images, seed: data.seed, timesteps: data.timesteps };
+          current.completedAt = Date.now();
+          jobQueue.set(jobId, current);
         }
+        return;
       }
-
-      attempts++;
       if (attempts >= maxAttempts) {
         clearInterval(interval);
-        const job = jobQueue.get(jobId);
-        if (job && job.status === "processing") {
-          job.status = "failed";
-          job.error = "Polling timeout";
-          jobQueue.set(jobId, job);
-        }
+        failProviderJob(jobId, "Polling timed out");
       }
     } catch (error) {
+      attempts += 1;
       console.error(`Fal.ai poll error requestId=${jobQueue.get(jobId)?.requestId || "unknown"} type=${error.name || "Error"}`);
+      if (attempts >= maxAttempts) {
+        clearInterval(interval);
+        failProviderJob(jobId, "Polling timed out after provider errors");
+      }
+    } finally {
+      inFlight = false;
     }
   }, 2000);
+  interval.unref?.();
 }
 
 async function pollRunPodResult(jobId, runpodJobId) {
   const backend = CONFIG.BACKENDS.RUNPOD;
   const maxAttempts = 60;
   let attempts = 0;
+  let inFlight = false;
 
   const interval = setInterval(async () => {
+    const job = jobQueue.get(jobId);
+    if (!job || job.status !== "processing") {
+      clearInterval(interval);
+      return;
+    }
+    if (inFlight) return;
+    inFlight = true;
     try {
       const response = await axios.get(
         `${backend.baseUrl}/${backend.endpointId}/status/${runpodJobId}`,
-        { headers: { Authorization: `Bearer ${backend.apiKey}` } }
+        { headers: { Authorization: `Bearer ${backend.apiKey}` }, timeout: CONFIG.PROVIDER_REQUEST_TIMEOUT_MS }
       );
-
+      attempts += 1;
       const data = response.data;
-
       if (data.status === "COMPLETED") {
         clearInterval(interval);
-        const job = jobQueue.get(jobId);
-        if (job) {
-          job.status = "completed";
-          job.result = data.output;
-          job.completedAt = Date.now();
-          jobQueue.set(jobId, job);
+        const current = jobQueue.get(jobId);
+        if (current && current.status === "processing") {
+          current.status = "completed";
+          current.result = data.output;
+          current.completedAt = Date.now();
+          jobQueue.set(jobId, current);
         }
       } else if (data.status === "FAILED") {
         clearInterval(interval);
-        const job = jobQueue.get(jobId);
-        if (job) {
-          job.status = "failed";
-          job.error = data.error || "RunPod job failed";
-          jobQueue.set(jobId, job);
-        }
-      }
-
-      attempts++;
-      if (attempts >= maxAttempts) {
+        failProviderJob(jobId, data.error || "RunPod job failed");
+      } else if (attempts >= maxAttempts) {
         clearInterval(interval);
-        const job = jobQueue.get(jobId);
-        if (job && job.status === "processing") {
-          job.status = "failed";
-          job.error = "Polling timeout";
-          jobQueue.set(jobId, job);
-        }
+        failProviderJob(jobId, "Polling timed out");
       }
     } catch (error) {
+      attempts += 1;
       console.error(`RunPod poll error requestId=${jobQueue.get(jobId)?.requestId || "unknown"} type=${error.name || "Error"}`);
+      if (attempts >= maxAttempts) {
+        clearInterval(interval);
+        failProviderJob(jobId, "Polling timed out after provider errors");
+      }
+    } finally {
+      inFlight = false;
     }
   }, 3000);
+  interval.unref?.();
 }
 
 // ============================================================================
@@ -462,7 +505,12 @@ app.post("/tryon", requireApiToken, rateLimit, async (req, res) => {
 
     const validationError = validateTryOnBody(req.body);
     if (validationError) return res.status(400).json({ error: validationError });
+    const normalizedBody = { ...req.body, category: normalizeCategory(req.body.category) };
 
+    const reclaimedJobs = reclaimStuckJobs(jobQueue, Date.now(), CONFIG.MAX_PROCESSING_MS);
+    for (const reclaimed of reclaimedJobs) {
+      console.warn(`[reclaim] job ${reclaimed.id} backend=${reclaimed.backend} ageMs=${reclaimed.ageMs}`);
+    }
     const activeJobs = [...jobQueue.values()].filter(job => job.status === "processing").length;
     if (activeJobs + activeSubmissions >= CONFIG.MAX_CONCURRENT) {
       return res.status(429).json({ error: "Server is at its concurrent job limit" });
@@ -478,7 +526,7 @@ app.post("/tryon", requireApiToken, rateLimit, async (req, res) => {
     }
 
     // Check cache
-    const cacheKey = getCacheKey(req.body);
+    const cacheKey = getCacheKey(normalizedBody);
     const cached = resultCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < CONFIG.RESULT_TTL_SECONDS * 1000) {
       return res.json({
@@ -509,19 +557,19 @@ app.post("/tryon", requireApiToken, rateLimit, async (req, res) => {
         if (!CONFIG.BACKENDS.REPLICATE.enabled) {
           return res.status(503).json({ error: "Replicate not configured" });
         }
-        externalId = await processWithReplicate(req.body, jobId, req.requestId);
+        externalId = await processWithReplicate(normalizedBody, jobId, req.requestId);
         break;
       case "falai":
         if (!CONFIG.BACKENDS.FAL_AI.enabled) {
           return res.status(503).json({ error: "Fal.ai not configured" });
         }
-        externalId = await processWithFalAi(req.body, jobId, req.requestId);
+        externalId = await processWithFalAi(normalizedBody, jobId, req.requestId);
         break;
       case "runpod":
         if (!CONFIG.BACKENDS.RUNPOD.enabled) {
           return res.status(503).json({ error: "RunPod not configured" });
         }
-        externalId = await processWithRunPod(req.body, jobId, req.requestId);
+        externalId = await processWithRunPod(normalizedBody, jobId, req.requestId);
         break;
       default:
         return res.status(400).json({ error: `Unknown backend: ${backendName}` });
@@ -632,34 +680,18 @@ app.post("/webhook/replicate", (req, res) => {
   });
   if (!signatureMatched) return res.status(401).send("Unauthorized");
 
-  // Reject replayed event identifiers for the signature tolerance window.
-  if (seenWebhooks.has(webhookId)) return res.sendStatus(200);
-  seenWebhooks.set(webhookId, Date.now());
-  let data;
-  try {
-    data = JSON.parse(rawBody.toString("utf8"));
-  } catch {
-    return res.status(400).send("Invalid webhook payload");
+  const dispatch = dispatchReplicateWebhook({
+    rawBody,
+    webhookId,
+    jobQueue,
+    predictionJobs,
+    seenWebhooks,
+    now: Date.now()
+  });
+  if (dispatch.status !== 200) {
+    return res.status(dispatch.status).send(dispatch.error || "Webhook could not be dispatched");
   }
-
-  // Find job by prediction ID
-  for (const [jobId, job] of jobQueue.entries()) {
-    if (job.predictionId === data.id) {
-      if (data.status === "succeeded") {
-        job.status = "completed";
-        job.result = { images: data.output };
-        job.completedAt = Date.now();
-
-      } else if (data.status === "failed") {
-        job.status = "failed";
-        job.error = data.error?.detail || "Replicate prediction failed";
-      }
-      jobQueue.set(jobId, job);
-      break;
-    }
-  }
-
-  res.sendStatus(200);
+  return res.sendStatus(200);
 });
 
 /**
@@ -721,8 +753,12 @@ app.get("/backends", requireApiToken, rateLimit, (req, res) => {
 // ============================================================================
 
 // Clean old results from cache every 10 minutes
-setInterval(() => {
+const cleanupInterval = setInterval(() => {
   const now = Date.now();
+  const reclaimedJobs = reclaimStuckJobs(jobQueue, now, CONFIG.MAX_PROCESSING_MS);
+  for (const reclaimed of reclaimedJobs) {
+    console.warn(`[reclaim] job ${reclaimed.id} backend=${reclaimed.backend} ageMs=${reclaimed.ageMs}`);
+  }
   for (const [key, value] of resultCache.entries()) {
     if (now - value.timestamp > CONFIG.RESULT_TTL_SECONDS * 1000) {
       resultCache.delete(key);
@@ -742,10 +778,12 @@ setInterval(() => {
   // Clean old completed jobs
   for (const [jobId, job] of jobQueue.entries()) {
     if (job.status !== "processing" && now - (job.completedAt || job.createdAt) > 24 * 60 * 60 * 1000) {
+      if (job.predictionId) predictionJobs.delete(job.predictionId);
       jobQueue.delete(jobId);
     }
   }
 }, 10 * 60 * 1000);
+cleanupInterval.unref?.();
 
 // ============================================================================
 // START SERVER
@@ -755,6 +793,8 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`=== Virtual Try-On Server v2.0 (Market Standard) ===`);
   console.log(`Port: ${PORT}`);
+  console.log(`State model: single replica only (in-memory jobs, cache and webhook replay index)`);
+  console.log(`Trusted proxy hops: ${CONFIG.TRUST_PROXY_HOPS}`);
   console.log(`Backends:`);
   console.log(`  Replicate: ${CONFIG.BACKENDS.REPLICATE.enabled ? "ON" : "OFF"}`);
   console.log(`  Fal.ai:    ${CONFIG.BACKENDS.FAL_AI.enabled ? "ON" : "OFF"}`);
@@ -763,3 +803,4 @@ app.listen(PORT, () => {
 });
 
 module.exports = app;
+
