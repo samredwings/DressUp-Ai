@@ -26,7 +26,16 @@ internal const val HUGGINGFACE_SPACE_USAGE = "Public Space limits apply; queue t
 
 /** Contract shared by the live health check and its regression tests. */
 internal object HuggingFaceSpaceContract {
-    fun supportsGeneration(endpointNames: Set<String>): Boolean = "/generate" in endpointNames
+    private val requiredParameters = setOf("base_img", "garment_img", "workflow_choice")
+    private val supportedWorkflows = setOf("dress", "top")
+
+    fun supportsGeneration(
+        endpointNames: Set<String>,
+        parameterNames: Set<String>,
+        workflowChoices: Set<String>
+    ): Boolean = "/generate" in endpointNames &&
+        parameterNames.containsAll(requiredParameters) &&
+        workflowChoices.containsAll(supportedWorkflows)
 
     /** Gradio's generated-file route must stay on the known public Space host. */
     fun isTrustedResultUrl(value: String): Boolean = runCatching {
@@ -60,9 +69,9 @@ class HuggingFaceManager(private val context: Context) {
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.MINUTES)
         .writeTimeout(60, TimeUnit.SECONDS)
-        .callTimeout(240, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.MINUTES)
         .build()
 
     suspend fun testConnection(): Boolean = withContext(Dispatchers.IO) {
@@ -71,11 +80,30 @@ class HuggingFaceManager(private val context: Context) {
             okHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext false
                 val info = JSONObject(response.body?.string().orEmpty())
-                val endpoints = info.optJSONObject("named_endpoints")?.let { namedEndpoints ->
-                    val keys = namedEndpoints.keys()
-                    buildSet { while (keys.hasNext()) add(keys.next()) }
-                }.orEmpty()
-                HuggingFaceSpaceContract.supportsGeneration(endpoints)
+                val namedEndpoints = info.optJSONObject("named_endpoints") ?: return@withContext false
+                val generate = namedEndpoints.optJSONObject("/generate") ?: return@withContext false
+                val parameters = generate.optJSONArray("parameters") ?: return@withContext false
+                val parameterNames = buildSet {
+                    for (index in 0 until parameters.length()) {
+                        parameters.optJSONObject(index)?.optString("parameter_name")
+                            ?.takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                }
+                val workflowParameter = (0 until parameters.length())
+                    .mapNotNull { parameters.optJSONObject(it) }
+                    .firstOrNull { it.optString("parameter_name") == "workflow_choice" }
+                val workflowChoices = workflowParameter
+                    ?.optJSONObject("type")?.optJSONArray("enum")?.let { values ->
+                        buildSet {
+                            for (index in 0 until values.length()) {
+                                val value = values.optString(index)
+                                if (value.isNotBlank()) add(value)
+                            }
+                        }
+                    }.orEmpty()
+                HuggingFaceSpaceContract.supportsGeneration(
+                    setOf("/generate"), parameterNames, workflowChoices
+                )
             }
         } catch (e: Exception) {
             Log.w(TAG, "VTON Space health check failed: ${e.message}")
@@ -150,9 +178,11 @@ class HuggingFaceManager(private val context: Context) {
                     GradioEventParser.resultUrlFromSse(body) ?: run {
                         val providerError = GradioEventParser.errorMessageFromSse(body)
                         if (providerError != null) {
+                            // A null Gradio error payload is commonly emitted when a shared
+                            // Space worker is restarting or loses a queued job. Retry once.
                             throw GradioGenerationException(
                                 "VTON Space reported a generation error: $providerError",
-                                retryable = false
+                                retryable = providerError.contains("no error details", ignoreCase = true)
                             )
                         }
                         throw IllegalStateException(
